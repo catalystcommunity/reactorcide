@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store/models"
 	api "github.com/catalystcommunity/vcsstar/clients/go"
 )
 
@@ -132,7 +133,8 @@ func newFakeVCSStarClient(t *testing.T, f *fakeVCSStar) *VCSStarClient {
 func samplePR(number uint64, head string) api.PullRequest {
 	return api.PullRequest{Repo: api.RepoRef{Org: "acme", Name: "app"}, Number: number, Title: "Change",
 		Author: api.Identity{UserId: "u1", Domain: "example.com", Handle: strp("alice")}, State: "open",
-		BaseRef: "main", Head: api.PrHead{Repo: api.RepoRef{Org: "acme", Name: "app"}, Ref: "feature"},
+		// The VCSStar wire form names branches with the full ref.
+		BaseRef: "refs/heads/main", Head: api.PrHead{Repo: api.RepoRef{Org: "acme", Name: "app"}, Ref: "refs/heads/feature"},
 		BaseSha: "b000000000000000000000000000000000000001", HeadSha: head, Mergeable: "clean"}
 }
 
@@ -240,7 +242,7 @@ func TestResolveVCSStarPullRequestEventRefusesAMovedHead(t *testing.T) {
 func TestResolveVCSStarForkPullRequest(t *testing.T) {
 	head := "a000000000000000000000000000000000000001"
 	pr := samplePR(9, head)
-	pr.Head = api.PrHead{Repo: api.RepoRef{Org: "bob", Name: "app"}, Ref: "fix"}
+	pr.Head = api.PrHead{Repo: api.RepoRef{Org: "bob", Name: "app"}, Ref: "refs/heads/fix"}
 	f := &fakeVCSStar{prs: map[uint64]api.PullRequest{9: pr}}
 	client := newFakeVCSStarClient(t, f)
 	ev := &VCSStarEvent{Lane: "acme/app", Seq: 4, Kind: "pr_opened", Repo: &VCSStarRepoRef{Org: "acme", Name: "app"},
@@ -254,6 +256,7 @@ func TestResolveVCSStarForkPullRequest(t *testing.T) {
 	assert.Equal(t, "https://vcsstar.test/bob/app.git", event.PullRequest.HeadRepository.CloneURL)
 	assert.Equal(t, "https://github.com/acme/app.git", event.Repository.CloneURL)
 	assert.Equal(t, "fork", event.ActorFacts().HeadRelation)
+	assert.Equal(t, "fix", event.PullRequest.HeadRef)
 }
 
 func TestResolveVCSStarMergedPullRequestNeedsMergedCommit(t *testing.T) {
@@ -359,7 +362,7 @@ func TestVCSStarUpdateCommitStatusCarriesTheTestedBase(t *testing.T) {
 
 func TestVCSStarListOpenPullRequestsFiltersTheBase(t *testing.T) {
 	other := samplePR(2, "a000000000000000000000000000000000000002")
-	other.BaseRef = "release"
+	other.BaseRef = "refs/heads/release"
 	f := &fakeVCSStar{prs: map[uint64]api.PullRequest{1: samplePR(1, "a000000000000000000000000000000000000001"), 2: other}}
 	client := newFakeVCSStarClient(t, f)
 	prs, err := client.ListOpenPullRequests(context.Background(), "acme/app", "refs/heads/main")
@@ -402,4 +405,50 @@ func TestVCSStarReportComment(t *testing.T) {
 	require.NoError(t, client.UpsertPRCommentByMarker(ctx, "acme/app", 7, marker, marker+" fourth"))
 	require.Len(t, f.comments, 1)
 	assert.Equal(t, marker+" fourth", f.comments[0].Body)
+}
+
+// TestVCSStarPullRequestRefsMatchShortBranchFilters uses the VCSStar wire form
+// (full refs) for each pull request event and checks that a project that names
+// only "main" selects the event, as it does for the same GitHub event.
+func TestVCSStarPullRequestRefsMatchShortBranchFilters(t *testing.T) {
+	head := "a000000000000000000000000000000000000001"
+	project := &models.Project{Enabled: true, TargetBranches: []string{"main"},
+		AllowedEventTypes: []string{"pull_request_opened", "pull_request_updated", "pull_request_merged"}}
+	for _, kind := range []string{"pr_opened", "pr_reopened", "pr_head_moved", "pr_retargeted", "pr_merged"} {
+		t.Run(kind, func(t *testing.T) {
+			pr := samplePR(7, head)
+			if kind == "pr_merged" {
+				pr.State, pr.MergedCommit = "merged", strp("c000000000000000000000000000000000000001")
+			}
+			f := &fakeVCSStar{prs: map[uint64]api.PullRequest{7: pr}}
+			client := newFakeVCSStarClient(t, f)
+			ev := &VCSStarEvent{Lane: "acme/app", Seq: 3, Kind: kind, Repo: &VCSStarRepoRef{Org: "acme", Name: "app"},
+				Payload: VCSStarPayload{Type: "pull_request", Number: 7, HeadSHA: head, BaseRef: "refs/heads/main"}}
+			event, err := client.ResolveEvent(context.Background(), ev, VCSStarResolveOptions{})
+			require.NoError(t, err)
+			require.NotNil(t, event.PullRequest)
+			assert.Equal(t, "main", event.PullRequest.BaseRef)
+			assert.Equal(t, "feature", event.PullRequest.HeadRef)
+			assert.Equal(t, head, event.PullRequest.HeadSHA, "the revision is not changed")
+			assert.True(t, project.ShouldProcessEvent(string(event.GenericEvent), event.PullRequest.BaseRef))
+
+			github := &PullRequestInfo{BaseRef: "main", HeadRef: "feature"}
+			assert.Equal(t, project.ShouldProcessEvent(string(event.GenericEvent), github.BaseRef),
+				project.ShouldProcessEvent(string(event.GenericEvent), event.PullRequest.BaseRef))
+		})
+	}
+	other := &models.Project{Enabled: true, TargetBranches: []string{"release"}, AllowedEventTypes: []string{"pull_request_opened"}}
+	f := &fakeVCSStar{prs: map[uint64]api.PullRequest{7: samplePR(7, head)}}
+	event, err := newFakeVCSStarClient(t, f).ResolveEvent(context.Background(), &VCSStarEvent{Lane: "acme/app", Seq: 4,
+		Kind: "pr_opened", Repo: &VCSStarRepoRef{Org: "acme", Name: "app"}, Payload: VCSStarPayload{Number: 7, HeadSHA: head}},
+		VCSStarResolveOptions{})
+	require.NoError(t, err)
+	assert.False(t, other.ShouldProcessEvent(string(event.GenericEvent), event.PullRequest.BaseRef))
+}
+
+func TestVCSStarBranchName(t *testing.T) {
+	assert.Equal(t, "main", VCSStarBranchName("refs/heads/main"))
+	assert.Equal(t, "main", VCSStarBranchName("main"))
+	assert.Equal(t, "feature/x", VCSStarBranchName("refs/heads/feature/x"))
+	assert.Equal(t, "refs/tags/v1", VCSStarBranchName("refs/tags/v1"))
 }

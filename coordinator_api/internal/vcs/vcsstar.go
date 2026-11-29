@@ -505,10 +505,20 @@ func (c *VCSStarClient) resolvePullRequest(ctx context.Context, repo string, ev 
 	return info, nil
 }
 
+// VCSStarBranchName gives the short branch name of a VCSStar branch ref.
+// VCSStar names the head and base of a pull request with the full ref
+// ("refs/heads/main"). GitHub uses the short name ("main"), and the project
+// branch filters, the workflow branch and the ref classes use the short name.
+// A short name also selects the branch for git fetch. Revisions are not
+// changed. A push ref stays full, as on GitHub.
+func VCSStarBranchName(ref string) string {
+	return strings.TrimPrefix(ref, "refs/heads/")
+}
+
 func (c *VCSStarClient) pullRequestInfo(ctx context.Context, repo string, pr *api.PullRequest) *PullRequestInfo {
 	info := &PullRequestInfo{
 		Number: int(pr.Number), Title: pr.Title, State: pr.State,
-		HeadSHA: pr.HeadSha, HeadRef: pr.Head.Ref, BaseSHA: pr.BaseSha, BaseRef: pr.BaseRef,
+		HeadSHA: pr.HeadSha, HeadRef: VCSStarBranchName(pr.Head.Ref), BaseSHA: pr.BaseSha, BaseRef: VCSStarBranchName(pr.BaseRef),
 		AuthorLogin: vcsstarLogin(pr.Author),
 		HTMLURL:     fmt.Sprintf("%s/%s/pulls/%d", c.baseURL, repo, pr.Number),
 	}
@@ -630,7 +640,7 @@ func (c *VCSStarClient) ListOpenPullRequests(ctx context.Context, repo, baseRef 
 		}
 		for i := range result.PullRequests {
 			pr := &result.PullRequests[i]
-			if pr.State != "open" || strings.TrimPrefix(pr.BaseRef, "refs/heads/") != strings.TrimPrefix(baseRef, "refs/heads/") {
+			if pr.State != "open" || VCSStarBranchName(pr.BaseRef) != VCSStarBranchName(baseRef) {
 				continue
 			}
 			out = append(out, c.pullRequestInfo(ctx, repo, pr))

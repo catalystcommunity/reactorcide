@@ -168,6 +168,13 @@ Set the branch protection of the default branch:
 The project filters (`target_branches`, `allowed_event_types`) apply as for
 GitHub.
 
+VCSStar names the head and base branch of a pull request with the full ref
+(`refs/heads/main`). Reactorcide changes them to the short branch name
+(`main`), as GitHub gives them. So `target_branches`, the workflow branch
+filters and `REACTORCIDE_BRANCH` use the same names for both providers. The
+job checks out the revision, not the branch. A push ref stays full
+(`refs/heads/main`), as on GitHub.
+
 For a pull request event, the coordinator reads the pull request with
 `PullRequests get`. It uses the head repository, the refs and the revisions
 of that response. When the head is not the head that the signed event names,
