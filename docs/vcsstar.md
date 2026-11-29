@@ -37,6 +37,9 @@ statuses to VCSStar through CSIL-RPC. VCSStar mirrors the statuses to GitHub.
 `REACTORCIDE_VCS_ENABLED` must be `true`. Prefer project secrets to the
 global token and secret.
 
+With the Helm chart, set `vcs.vcsstarURL`. The `jobs/deploy-to-k8s.yaml` job
+sets it from `REACTORCIDE_VCS_VCSSTAR_URL`.
+
 ### 2. Make the Service Account on VCSStar
 
 Make a service account in the organization of the repository, and give it

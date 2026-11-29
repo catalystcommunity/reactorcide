@@ -55,6 +55,7 @@ environment:
 
     # VCS integration
     REACTORCIDE_VCS_ENABLED: "${env:REACTORCIDE_VCS_ENABLED}"
+    REACTORCIDE_VCS_VCSSTAR_URL: "${env:REACTORCIDE_VCS_VCSSTAR_URL}"
     REACTORCIDE_VCS_GITHUB_SECRET: "${secret:reactorcide/deployment:github_webhook_secret}"
 
     # Gateway API HTTPRoutes

@@ -296,3 +296,27 @@ def test_no_release_tag_keeps_chart_image_tags():
     args = deploy.build_helm_values(_image_config(image_tag=""), "postgresql://configured", "corndogs:5080")
 
     assert not any(".image.tag=" in arg for arg in args)
+
+
+def test_vcsstar_url_is_passed_to_helm():
+    """The VCSStar URL sets vcs.vcsstarURL, and is left out when empty."""
+    deploy = _load_deploy_module()
+    config = _deployment_config() | {
+        "helm_values": "",
+        "image_tag": "",
+        "registry_pull_secret_name": "",
+        "object_store_type": "memory",
+        "vcs_enabled": True,
+        "vcs_base_url": "",
+        "default_org": "default",
+        "worker_coordinator_url": "",
+        "worker_enrollment_token_secret": "",
+    }
+
+    args = deploy.build_helm_values(config, "postgresql://configured", "corndogs:5080")
+    assert not any("vcsstarURL" in a for a in args)
+
+    config["vcsstar_url"] = "https://vcsstar.example.com"
+    args = deploy.build_helm_values(config, "postgresql://configured", "corndogs:5080")
+    i = args.index("vcs.vcsstarURL=https://vcsstar.example.com")
+    assert args[i - 1] == "--set-string"

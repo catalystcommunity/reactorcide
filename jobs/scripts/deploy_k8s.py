@@ -130,6 +130,8 @@ def read_config() -> Dict[str, Any]:
         'api_token_secret_name': os.environ.get('REACTORCIDE_API_TOKEN_SECRET_NAME', 'base-reactorcide-api-token'),
         'vcs_enabled': os.environ.get('REACTORCIDE_VCS_ENABLED', 'false').lower() == 'true',
         'vcs_base_url': os.environ.get('REACTORCIDE_VCS_BASE_URL', ''),
+        # The public URL of the VCSStar instance (docs/vcsstar.md).
+        'vcsstar_url': os.environ.get('REACTORCIDE_VCS_VCSSTAR_URL', ''),
         'kubeconfig_content': os.environ.get('KUBECONFIG_CONTENT', ''),
         # Worker: coordinator-mediated. These reference a
         # Kubernetes Secret the operator manages out-of-band -- never the
@@ -449,6 +451,8 @@ def build_helm_values(config: Dict[str, Any], db_uri: str, corndogs_url: str) ->
         args.extend(["--set", "vcs.enabled=true"])
     if config['vcs_base_url']:
         args.extend(["--set", f"vcs.baseURL={config['vcs_base_url']}"])
+    if config.get('vcsstar_url'):
+        args.extend(["--set-string", f"vcs.vcsstarURL={config['vcsstar_url']}"])
 
     # Gateway API HTTPRoutes
     if config['gateway_enabled'] and config['gateway_domains']:
