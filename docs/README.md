@@ -58,6 +58,8 @@ Use this page to select the correct guide.
   versions of the runner image.
 - [GitHub App](./github-app.md): Register a pool of GitHub Apps for
   installation tokens, check runs, and self-service project registration.
+- [VCSStar](./vcsstar.md): Receive VCSStar webhooks and report statuses to
+  VCSStar with a service account.
 - [VCS Credentials and Secret Grants](./vcs-credentials-and-secret-grants.md):
   Configure checkout credentials and job secret authorization.
 - [UI Authentication and Authorization](./ui-auth.md): Configure login, roles,

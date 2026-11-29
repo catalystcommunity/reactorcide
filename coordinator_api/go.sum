@@ -66,6 +66,8 @@ github.com/catalystcommunity/csilgen/transports/go v0.0.0-20260926220402-baec1da
 github.com/catalystcommunity/csilgen/transports/go v0.0.0-20260926220402-baec1dad191c/go.mod h1:7CdM6CycSuRgLJ1Qt8A10qJZlIIlvSZG8PfkU8s0fCM=
 github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261125235542-0996efcfa718 h1:vipOmoMBXlROO8mQGRqbIztJ3TU3VmMy7CwakSD5OUY=
 github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261125235542-0996efcfa718/go.mod h1:TQCbn9yP3PIg3kIVBrIQ6ASaALJbvFMCw67sh7VQoQo=
+github.com/catalystcommunity/vcsstar/clients/go v0.2.5 h1:n5rlebJNmMIOcXxqpsvVumV29Kwbmdfxky/MZSbupNY=
+github.com/catalystcommunity/vcsstar/clients/go v0.2.5/go.mod h1:hzHUP+p/DOT922Zo+aToSEk8xiqw7hkiU6TrmGtII10=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
 github.com/cenkalti/backoff/v4 v4.3.0/go.mod h1:Y3VNntkOUPxTVeUxJ/G5vcM//AlwfmyYozVcomhLiZE=
 github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1xcsSM=

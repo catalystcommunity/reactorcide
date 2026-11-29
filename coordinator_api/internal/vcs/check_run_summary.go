@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store/models"
 )
 
@@ -268,5 +269,32 @@ func (u *JobStatusUpdater) postEventChecks(ctx, publishCtx context.Context, clie
 		TargetURL:   target,
 		Description: result.Description,
 		Context:     models.CIEventChecksContext,
+		BaseSHA:     eventTestedBase(event),
 	})
+}
+
+// eventTestedBase is the base revision that a pull request event tested. A
+// push has no tested base: its BaseSHA is the previous tip of the branch.
+func eventTestedBase(event *models.CIEvent) string {
+	if event == nil || event.PRNumber == nil || *event.PRNumber <= 0 {
+		return ""
+	}
+	return event.BaseSHA
+}
+
+// testedBaseForEvent loads the tested base of an event, or "" when the event
+// is not known.
+func (u *JobStatusUpdater) testedBaseForEvent(ctx context.Context, eventID *string) string {
+	if eventID == nil || *eventID == "" || u.store == nil {
+		return ""
+	}
+	events, ok := u.store.(store.CIEventStore)
+	if !ok {
+		return ""
+	}
+	event, err := events.GetCIEvent(ctx, *eventID)
+	if err != nil {
+		return ""
+	}
+	return eventTestedBase(event)
 }

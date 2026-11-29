@@ -78,6 +78,18 @@ func (m *Manager) initializeClients() {
 		m.logger.Info("GitLab VCS client initialized")
 	}
 
+	// VCSStar needs the URL of its instance. Without it the provider is off.
+	if config.VCSStarURL != "" {
+		vcsstarClient, err := NewVCSStarClient(Config{Provider: VCSStar, Token: config.VCSStarToken, BaseURL: config.VCSStarURL})
+		if err != nil {
+			m.logger.WithError(err).Error("Failed to create VCSStar client")
+		} else {
+			m.clients[VCSStar] = vcsstarClient
+			m.statusUpdater.AddVCSClient(VCSStar, vcsstarClient)
+			m.logger.WithField("url", config.VCSStarURL).Info("VCSStar VCS client initialized")
+		}
+	}
+
 	// Configure base URL for status updater
 	if m.baseURL != "" {
 		m.logger.WithField("base_url", m.baseURL).Info("VCS base URL configured")
@@ -105,6 +117,12 @@ func (m *Manager) CreateClientWithToken(provider Provider, token string) (Client
 		return NewGitLabClient(Config{
 			Provider: GitLab,
 			Token:    token,
+		})
+	case VCSStar:
+		return NewVCSStarClient(Config{
+			Provider: VCSStar,
+			Token:    token,
+			BaseURL:  config.VCSStarURL,
 		})
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", provider)

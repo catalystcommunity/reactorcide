@@ -139,6 +139,10 @@ spec:
             - name: REACTORCIDE_VCS_BASE_URL
               value: {{ .Values.vcs.baseURL | quote }}
             {{- end }}
+            {{- if .Values.vcs.vcsstarURL }}
+            - name: REACTORCIDE_VCS_VCSSTAR_URL
+              value: {{ .Values.vcs.vcsstarURL | quote }}
+            {{- end }}
             {{- /* Zero-touch worker enrollment: seed the
             default worker pool from the SAME enrollment token the worker
             enrolls with. Sourced from the chart-managed auto-generated Secret

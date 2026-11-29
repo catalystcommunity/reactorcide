@@ -602,6 +602,10 @@ vcs:
   enabled: false
   # Base URL of this Reactorcide instance, used for job links in commit statuses
   baseURL: ""
+  # Public URL of the VCSStar instance (docs/vcsstar.md). Empty: VCSStar off.
+  # Projects keep the service account token and the webhook secret in the
+  # secrets store.
+  vcsstarURL: ""
 
 # Management UI auth, RBAC, and visibility (see docs/ui-auth.md for the full
 # operator guide). Disabled ("none") by default: no login, public-view only.

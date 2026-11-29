@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/config"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/principals"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/priority"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/schedule"
@@ -54,6 +55,15 @@ func ScheduleIdempotencyKey(scheduleID string, fireTime time.Time) string {
 // projectRepository derives the provider, the "owner/repo" name and the
 // clone URL from a project's canonical repo_url (host/owner/repo).
 func (h *WebhookHandler) projectRepository(project *models.Project) (vcs.Provider, string, string, error) {
+	// A project whose events come from VCSStar takes its pull requests,
+	// statuses and comments there too (docs/vcsstar.md).
+	if binding, ok := h.vcsstarEventSource(context.Background(), project); ok {
+		cloneURL := vcsstarCheckoutURL(binding, project)
+		if cloneURL == "" {
+			cloneURL = strings.TrimRight(config.VCSStarURL, "/") + "/" + binding.Org + "/" + binding.Repo + ".git"
+		}
+		return vcs.VCSStar, binding.FullName(), cloneURL, nil
+	}
 	canonical := strings.TrimSuffix(strings.TrimSpace(project.RepoURL), "/")
 	host, path, ok := strings.Cut(canonical, "/")
 	if !ok || path == "" {

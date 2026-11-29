@@ -1242,3 +1242,62 @@ func TestApplySecretGrantsAcceptsAdminToken(t *testing.T) {
 	require.Len(t, mockStore.CreateSecretGrantCalls, 1)
 	require.Equal(t, "org-1", mockStore.CreateSecretGrantCalls[0].UserID)
 }
+
+// defaultOrgProjectStore is a ProjectMockStore with a default organization.
+type defaultOrgProjectStore struct {
+	*ProjectMockStore
+	defaultOrgID string
+}
+
+func (s *defaultOrgProjectStore) GetDefaultOrganization(context.Context) (*models.Organization, error) {
+	if s.defaultOrgID == "" {
+		return nil, store.ErrNotFound
+	}
+	return &models.Organization{OrgID: s.defaultOrgID}, nil
+}
+
+func orgWideGrantApplyBody(t *testing.T) []byte {
+	t.Helper()
+	data, err := json.Marshal(SecretGrantApplyRequest{Grants: []SecretGrantRequest{{
+		Name: "org-deploy", SecretPathMatch: models.SecretGrantMatchExact, SecretPathPattern: "app/k8s",
+		JobNameMatch: models.SecretGrantMatchAny,
+	}}})
+	require.NoError(t, err)
+	return data
+}
+
+// The admin token belongs to no organization. An organization-wide grant from
+// it goes to the default organization of the instance.
+func TestApplyOrgWideSecretGrantWithAdminTokenUsesDefaultOrganization(t *testing.T) {
+	mockStore := &defaultOrgProjectStore{ProjectMockStore: &ProjectMockStore{
+		GetSecretGrantFunc: func(context.Context, string, *string, string) (*models.SecretGrant, error) {
+			return nil, store.ErrNotFound
+		},
+	}, defaultOrgID: "default-org"}
+	principal := &checkauth.Principal{CredentialType: "instance_token", AllOrganizations: true, AllCapabilities: true}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/secret-grants/apply", bytes.NewReader(orgWideGrantApplyBody(t)))
+	req = req.WithContext(checkauth.SetPrincipalContext(req.Context(), principal))
+	w := httptest.NewRecorder()
+
+	NewProjectHandler(mockStore).ApplySecretGrants(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Len(t, mockStore.CreateSecretGrantCalls, 1)
+	require.Equal(t, "default-org", mockStore.CreateSecretGrantCalls[0].UserID)
+	require.Nil(t, mockStore.CreateSecretGrantCalls[0].ProjectID)
+}
+
+// With no default organization the request still needs a project.
+func TestApplyOrgWideSecretGrantWithAdminTokenNeedsDefaultOrganization(t *testing.T) {
+	mockStore := &defaultOrgProjectStore{ProjectMockStore: &ProjectMockStore{}}
+	principal := &checkauth.Principal{CredentialType: "instance_token", AllOrganizations: true, AllCapabilities: true}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/secret-grants/apply", bytes.NewReader(orgWideGrantApplyBody(t)))
+	req = req.WithContext(checkauth.SetPrincipalContext(req.Context(), principal))
+	w := httptest.NewRecorder()
+
+	NewProjectHandler(mockStore).ApplySecretGrants(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "no default organization")
+	require.Empty(t, mockStore.CreateSecretGrantCalls)
+}

@@ -838,6 +838,16 @@ func createAppMux() *http.ServeMux {
 		transactionMiddleware(http.HandlerFunc(webhookHandler.HandleGitLabWebhook)).ServeHTTP(w, r)
 	})
 
+	// VCSStar webhooks name their project: /api/v1/webhooks/vcsstar/<project_id>
+	// (vcsstar_webhook.go). The signature is checked with the project secret.
+	mux.HandleFunc("/api/v1/webhooks/vcsstar/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		transactionMiddleware(http.HandlerFunc(webhookHandler.HandleVCSStarWebhook)).ServeHTTP(w, r)
+	})
+
 	// Project routes (require auth)
 	mux.HandleFunc("/api/v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		handler := transactionMiddleware(authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -958,6 +968,14 @@ func createAppMux() *http.ServeMux {
 					return
 				}
 				manualRunHandler.StartRun(w, r)
+			})))
+			handler.ServeHTTP(w, r)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "vcsstar" {
+			// The VCSStar binding of the project (vcsstar_binding_handler.go).
+			handler := transactionMiddleware(authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				projectHandler.ServeVCSStarBinding(w, r, parts[0])
 			})))
 			handler.ServeHTTP(w, r)
 			return

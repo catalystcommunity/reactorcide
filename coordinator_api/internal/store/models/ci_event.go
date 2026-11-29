@@ -19,6 +19,9 @@ const (
 	// CIEventSourceRerun runs every workflow of a pull request head again
 	// (/reactorcide rerun).
 	CIEventSourceRerun = "rerun"
+	// CIEventSourceBaseMoved is a fresh evaluation of a pull request whose
+	// base branch moved on VCSStar (docs/vcsstar.md).
+	CIEventSourceBaseMoved = "base_moved"
 )
 
 // CI event statuses.

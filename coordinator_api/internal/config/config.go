@@ -53,8 +53,15 @@ var (
 	VCSGitHubSecret  = env.GetEnvOrDefault("REACTORCIDE_VCS_GITHUB_SECRET", "")
 	VCSGitLabSecret  = env.GetEnvOrDefault("REACTORCIDE_VCS_GITLAB_SECRET", "")
 	VCSWebhookSecret = env.GetEnvOrDefault("REACTORCIDE_VCS_WEBHOOK_SECRET", "")
-	VCSEnabled       = env.GetEnvAsBoolOrDefault("REACTORCIDE_VCS_ENABLED", "false")
-	VCSBaseURL       = env.GetEnvOrDefault("REACTORCIDE_VCS_BASE_URL", "https://reactorcide.example.com") // Base URL for status links
+	// VCSStar (docs/vcsstar.md): the public URL of the instance, the API
+	// token of the Reactorcide service account (used when a project has no
+	// VCSStar credential of its own), and the webhook secret used when a
+	// project has none.
+	VCSStarURL    = env.GetEnvOrDefault("REACTORCIDE_VCS_VCSSTAR_URL", "")
+	VCSStarToken  = env.GetEnvOrDefault("REACTORCIDE_VCS_VCSSTAR_TOKEN", "")
+	VCSStarSecret = env.GetEnvOrDefault("REACTORCIDE_VCS_VCSSTAR_SECRET", "")
+	VCSEnabled    = env.GetEnvAsBoolOrDefault("REACTORCIDE_VCS_ENABLED", "false")
+	VCSBaseURL    = env.GetEnvOrDefault("REACTORCIDE_VCS_BASE_URL", "https://reactorcide.example.com") // Base URL for status links
 
 	// CI Code Security configuration
 	CiCodeAllowlist = env.GetEnvOrDefault("REACTORCIDE_CI_CODE_ALLOWLIST", "")
