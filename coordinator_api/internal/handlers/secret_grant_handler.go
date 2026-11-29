@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -482,7 +483,14 @@ func (h *ProjectHandler) secretGrantScopeFromRequest(w http.ResponseWriter, r *h
 	}
 	if projectRef == "" {
 		if fallbackUserID == "" {
-			h.respondWithError(w, http.StatusBadRequest, errors.New("an organization-wide grant needs a token of an organization; give a project"))
+			// A token of no organization (the global admin token) writes
+			// organization-wide grants of the default organization, as the
+			// secrets API does.
+			fallbackUserID = h.defaultOrganizationID(r)
+		}
+		if fallbackUserID == "" {
+			h.respondWithJSON(w, http.StatusBadRequest, ErrorResponse{Error: "organization_required",
+				Message: "an organization-wide grant needs an organization: this token has none and no default organization is set; give a project"})
 			return "", nil, false
 		}
 		if !h.authorizeSecretGrantScope(w, r, fallbackUserID, nil) {
@@ -499,6 +507,22 @@ func (h *ProjectHandler) secretGrantScopeFromRequest(w http.ResponseWriter, r *h
 		return "", nil, false
 	}
 	return secretGrantProjectOwner(project, fallbackUserID), &project.ProjectID, true
+}
+
+// defaultOrganizationID returns the default organization of the instance, or
+// "" when the store has none.
+func (h *ProjectHandler) defaultOrganizationID(r *http.Request) string {
+	orgs, ok := h.store.(interface {
+		GetDefaultOrganization(context.Context) (*models.Organization, error)
+	})
+	if !ok {
+		return ""
+	}
+	org, err := orgs.GetDefaultOrganization(r.Context())
+	if err != nil || org == nil {
+		return ""
+	}
+	return org.OrgID
 }
 
 func (h *ProjectHandler) resolveSecretGrantProject(r *http.Request, ref string) (*models.Project, error) {

@@ -55,6 +55,7 @@ func (u *JobStatusUpdater) UpdateWorkflowStatus(ctx context.Context, wf *models.
 			TargetURL:   u.getWorkflowURL(wf.WorkflowID),
 			Description: u.getWorkflowStatusDescription(wf, nodes),
 			Context:     contextName,
+			BaseSHA:     u.testedBaseForEvent(ctx, wf.CIEventID()),
 		}
 		if err := client.UpdateCommitStatus(ctx, wf.VCSRepo, update); err != nil {
 			return fmt.Errorf("updating workflow commit status: %w", err)

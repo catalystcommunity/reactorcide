@@ -206,7 +206,8 @@ func (h *WebhookHandler) attachCIEvaluationFacts(ctx context.Context, job *model
 	principals.ApplyToJob(job, h.webhookActor(ctx, event))
 	factsStore, ok := h.store.(ciEvaluationFactsStore)
 	if ok {
-		link, err := factsStore.ResolveVCSIdentityLink(ctx, string(event.Provider), event.SenderLogin)
+		linkProvider, linkLogin := vcs.CanonicalActor(event.Provider, event.SenderLogin)
+		link, err := factsStore.ResolveVCSIdentityLink(ctx, string(linkProvider), linkLogin)
 		if err == nil && link != nil && link.VerifiedBy != "" {
 			groups, groupErr := factsStore.ListGroupsForUser(ctx, link.UserID)
 			if groupErr == nil {
@@ -303,6 +304,7 @@ func uniqueStrings(values []string) []string {
 }
 
 func vcsUserSubject(provider vcs.Provider, login string) string {
+	provider, login = vcs.CanonicalActor(provider, login)
 	providerName := strings.ToLower(strings.TrimSpace(string(provider)))
 	login = strings.ToLower(strings.TrimSpace(login))
 	if providerName == "" || login == "" {
@@ -551,6 +553,16 @@ func (h *WebhookHandler) handleWebhook(w http.ResponseWriter, r *http.Request, p
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 		return
 	}
+	if _, fromVCSStar := h.vcsstarEventSource(r.Context(), project); fromVCSStar &&
+		(event.PullRequest != nil || event.Push != nil || event.IssueComment != nil || event.PullRequestReview != nil) {
+		// VCSStar is the event source of the project (docs/vcsstar.md). It
+		// mirrors this change and sends its own event, so this delivery would
+		// start a second evaluation of the same change.
+		h.logger.WithFields(logrus.Fields{"provider": provider, "project": project.Name, "event_type": event.EventType}).
+			Info("Ignoring mirror delivery: the project's events come from VCSStar")
+		respondIgnored(w, "the events of this project come from VCSStar")
+		return
+	}
 	if event.PullRequestReview != nil {
 		if err := h.processReview(r.Context(), event, project); err != nil {
 			h.logger.WithError(err).Warn("Could not process pull request review")
@@ -646,7 +658,9 @@ func (h *WebhookHandler) processApprovalComment(ctx context.Context, event *vcs.
 	}
 	request := approvals.Request{Project: project, PRNumber: comment.IssueNumber, Command: command,
 		Channel: models.CIApprovalChannelComment, Provider: string(event.Provider), Login: event.SenderLogin}
-	if comment.CommentID != 0 {
+	if comment.CommentKey != "" {
+		request.SourceObject = fmt.Sprintf("%s:comment:%s", event.Provider, comment.CommentKey)
+	} else if comment.CommentID != 0 {
 		request.SourceObject = fmt.Sprintf("%s:comment:%d", event.Provider, comment.CommentID)
 	}
 	return h.executeProviderCommand(ctx, request)
@@ -680,7 +694,9 @@ func (h *WebhookHandler) processReview(ctx context.Context, event *vcs.WebhookEv
 	if request.Login == "" {
 		request.Login = event.SenderLogin
 	}
-	if review.ReviewID != 0 {
+	if review.ReviewKey != "" {
+		request.SourceObject = fmt.Sprintf("%s:review:%s:%s", event.Provider, review.ReviewKey, review.Action)
+	} else if review.ReviewID != 0 {
 		request.SourceObject = fmt.Sprintf("%s:review:%d:%s", event.Provider, review.ReviewID, review.Action)
 	}
 	return h.executeProviderCommand(ctx, request)
@@ -1225,6 +1241,10 @@ func globalWebhookSecret(provider vcs.Provider) string {
 	case vcs.GitLab:
 		if config.VCSGitLabSecret != "" {
 			return config.VCSGitLabSecret
+		}
+	case vcs.VCSStar:
+		if config.VCSStarSecret != "" {
+			return config.VCSStarSecret
 		}
 	}
 	return config.VCSWebhookSecret

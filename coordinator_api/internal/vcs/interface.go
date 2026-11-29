@@ -45,6 +45,10 @@ type WebhookEvent struct {
 	// DeliveryID is the provider's unique ID for this delivery
 	// (X-GitHub-Delivery, X-Gitlab-Event-UUID). A redelivery keeps it.
 	DeliveryID string
+	// ReplayKey, when set, is the idempotency key of the event in place of
+	// provider:DeliveryID. VCSStar sets it from the instance and the signed
+	// lane and sequence, which every delivery of one event shares.
+	ReplayKey string
 	// Coordinator is set only on an event the coordinator makes itself: a
 	// re-evaluation after an approval, or a rerun. Such an event is not a
 	// provider delivery.
@@ -79,6 +83,9 @@ type IssueCommentInfo struct {
 	IsPullRequest bool
 	// CommentID is the provider ID of the comment. A redelivery keeps it.
 	CommentID int64
+	// CommentKey is the text ID of the comment when the provider uses one
+	// (a VCSStar UUID). It replaces CommentID in the approval source object.
+	CommentKey string
 }
 
 // PullRequestReviewInfo is a submitted, edited, or dismissed pull request
@@ -88,6 +95,8 @@ type PullRequestReviewInfo struct {
 	Action   string
 	PRNumber int
 	ReviewID int64
+	// ReviewKey is the text ID of the review when the provider uses one.
+	ReviewKey string
 	// State is approved, changes_requested, commented, or dismissed.
 	State string
 	Body  string
@@ -221,6 +230,10 @@ type StatusUpdate struct {
 	TargetURL   string
 	Description string
 	Context     string // e.g., "continuous-integration/reactorcide"
+	// BaseSHA is the base revision that the evaluation tested, when known.
+	// A provider that stores it (VCSStar) can refuse a result for an old
+	// base. Providers without the field ignore it.
+	BaseSHA string
 }
 
 // StatusState represents the state of a commit status

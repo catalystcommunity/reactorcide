@@ -29,6 +29,7 @@ func principalResolverFor(value any) *principals.Resolver {
 // webhook, and creates it on first sight. It returns nil when principals are
 // not available or the login is empty.
 func (h *WebhookHandler) resolveVCSPrincipal(ctx context.Context, provider vcs.Provider, login string) *principals.Resolution {
+	provider, login = vcs.CanonicalActor(provider, login)
 	resolver := principalResolverFor(h.store)
 	if resolver == nil || models.VCSIdentityValue(string(provider), login) == "" {
 		return nil

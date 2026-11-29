@@ -21,6 +21,8 @@ func webhookDeliveryID(r *http.Request, provider vcs.Provider) string {
 		return strings.TrimSpace(r.Header.Get("X-GitHub-Delivery"))
 	case vcs.GitLab:
 		return strings.TrimSpace(r.Header.Get("X-Gitlab-Event-UUID"))
+	case vcs.VCSStar:
+		return strings.TrimSpace(r.Header.Get(vcs.VCSStarDeliveryHeader))
 	}
 	return ""
 }
@@ -64,7 +66,10 @@ func ciEventFromWebhook(project *models.Project, event *vcs.WebhookEvent) *model
 			ciEvent.BaseSHA = push.Before
 		}
 	}
-	if event.DeliveryID != "" {
+	if event.ReplayKey != "" {
+		key := event.ReplayKey
+		ciEvent.IdempotencyKey = &key
+	} else if event.DeliveryID != "" {
 		key := fmt.Sprintf("%s:%s", event.Provider, event.DeliveryID)
 		ciEvent.IdempotencyKey = &key
 	}

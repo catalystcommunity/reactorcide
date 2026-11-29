@@ -206,3 +206,15 @@ func TestHelmChartCorndogs081(t *testing.T) {
 		}
 	}
 }
+
+// TestHelmChartVCSStarURL checks that vcs.vcsstarURL sets the VCSStar URL of
+// the coordinator, and that it is absent by default.
+func TestHelmChartVCSStarURL(t *testing.T) {
+	if !strings.Contains(helmTemplateFile(t, "templates/deployment-app.yaml", "--set", "vcs.vcsstarURL=https://vcsstar.example.com"),
+		"value: \"https://vcsstar.example.com\"") {
+		t.Error("vcs.vcsstarURL does not render REACTORCIDE_VCS_VCSSTAR_URL")
+	}
+	if strings.Contains(helmTemplateFile(t, "templates/deployment-app.yaml"), "REACTORCIDE_VCS_VCSSTAR_URL") {
+		t.Error("REACTORCIDE_VCS_VCSSTAR_URL renders by default")
+	}
+}

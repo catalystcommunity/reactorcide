@@ -98,7 +98,8 @@ func (h *WebhookHandler) resolvePerson(ctx context.Context, project *models.Proj
 	case person.Login != "" && signed:
 		person.Principal = h.resolveVCSPrincipal(ctx, target.Provider, person.Login)
 	case person.Login != "":
-		person.Principal = h.lookupPrincipal(ctx, models.IdentityTypeVCS, models.VCSIdentityValue(string(target.Provider), person.Login))
+		lookupProvider, lookupLogin := vcs.CanonicalActor(target.Provider, person.Login)
+		person.Principal = h.lookupPrincipal(ctx, models.IdentityTypeVCS, models.VCSIdentityValue(string(lookupProvider), lookupLogin))
 	case userID != "":
 		person.Principal = h.lookupPrincipal(ctx, models.IdentityTypeUser, userID)
 	}
@@ -143,7 +144,8 @@ func (h *WebhookHandler) resolvePerson(ctx context.Context, project *models.Proj
 			subjects = append(subjects, resolved...)
 		}
 		if person.UserID == nil && identities != nil && (person.Principal == nil || !person.Principal.Inactive) {
-			if link, err := identities.ResolveVCSIdentityLink(ctx, string(target.Provider), person.Login); err == nil && link != nil && link.VerifiedBy != "" {
+			linkProvider, linkLogin := vcs.CanonicalActor(target.Provider, person.Login)
+			if link, err := identities.ResolveVCSIdentityLink(ctx, string(linkProvider), linkLogin); err == nil && link != nil && link.VerifiedBy != "" {
 				id := link.UserID
 				person.UserID = &id
 			}
