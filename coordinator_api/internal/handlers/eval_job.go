@@ -80,10 +80,7 @@ func BuildEvalJob(project *models.Project, event *vcs.WebhookEvent) *models.Job 
 		if pr.HeadRepository != nil && pr.HeadRepository.FullName != "" {
 			headRepository = pr.HeadRepository.FullName
 		}
-		sourceRef = pr.HeadSHA
-		if event.GenericEvent == vcs.EventPullRequestMerged && pr.MergeSHA != "" {
-			sourceRef = pr.MergeSHA
-		}
+		sourceRef = prBuildSHA(event)
 		branch = pr.BaseRef
 		jobName = fmt.Sprintf("Eval event pull_request #%d %s on %s", pr.Number, actionLabel(event.GenericEvent), event.Repository.FullName)
 
@@ -335,4 +332,14 @@ func extractBranchOrTag(ref string) string {
 		return strings.TrimPrefix(ref, "refs/tags/")
 	}
 	return ref
+}
+
+// prBuildSHA gives the commit that an evaluation of a pull request event
+// builds and reports on: the merged commit for a merge, otherwise the head.
+func prBuildSHA(event *vcs.WebhookEvent) string {
+	pr := event.PullRequest
+	if event.GenericEvent == vcs.EventPullRequestMerged && pr.MergeSHA != "" {
+		return pr.MergeSHA
+	}
+	return pr.HeadSHA
 }

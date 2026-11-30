@@ -45,10 +45,7 @@ func ciEventFromWebhook(project *models.Project, event *vcs.WebhookEvent) *model
 	switch {
 	case event.PullRequest != nil:
 		pr := event.PullRequest
-		sha := pr.HeadSHA
-		if event.GenericEvent == vcs.EventPullRequestMerged && pr.MergeSHA != "" {
-			sha = pr.MergeSHA
-		}
+		sha := prBuildSHA(event)
 		prNumber = pr.Number
 		number := pr.Number
 		ciEvent.PRNumber = &number

@@ -30,7 +30,7 @@ type WorkflowInstance struct {
 	VCSRepo            string     `gorm:"type:text" json:"vcs_repo"`
 	PRNumber           *int       `gorm:"type:integer" json:"pr_number"`
 	CommitSHA          string     `gorm:"type:text" json:"commit_sha"`
-	StatusContext      string     `gorm:"type:text;not null;default:'Reactorcide Jobs'" json:"status_context"`
+	StatusContext      string     `gorm:"type:text;not null" json:"status_context"`
 	CommentMarker      string     `gorm:"type:text" json:"comment_marker"`
 	CompletedAt        *time.Time `json:"completed_at"`
 	LastError          string     `gorm:"type:text" json:"last_error"`
