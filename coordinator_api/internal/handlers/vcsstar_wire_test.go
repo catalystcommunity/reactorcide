@@ -150,6 +150,10 @@ func TestVCSStarWireFormMatchesShortBranchFilters(t *testing.T) {
 		assert.Equal(t, "main", envVars["REACTORCIDE_BRANCH"], step.kind)
 		assert.Equal(t, "main", envVars["REACTORCIDE_BASE_REF"], step.kind)
 		assert.Equal(t, "feature", envVars["REACTORCIDE_HEAD_REF"], step.kind)
+		metadata, err := vcs.MetadataFromJob(job)
+		require.NoError(t, err)
+		require.NotNil(t, metadata)
+		assert.Equal(t, step.checkout, metadata.CommitSHA, "%s: the evaluation reports on the commit it builds", step.kind)
 	}
 }
 

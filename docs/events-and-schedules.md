@@ -250,6 +250,11 @@ Checks`. An advisory workflow posts no status, also not its `status.context`
 (see [Required Set](./required-set.md)). Thus require only `Reactorcide
 Checks` in branch protection.
 
+A workflow with no `status.context` posts no status of its own, also when it
+is a re-run. The statuses of a merge event go on the merged commit, which is
+the commit that the release jobs build. They do not go on the pull request
+head, so the head statuses keep their links to the pull request run.
+
 Events do not post `reactorcide/eval`, workflow-name contexts, or
 `Reactorcide CI Policy`. Jobs and workflows from before this change keep the
 old statuses.

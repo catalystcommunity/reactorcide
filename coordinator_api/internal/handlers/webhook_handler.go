@@ -835,12 +835,15 @@ func (h *WebhookHandler) processPullRequestEvent(event *vcs.WebhookEvent, client
 		return fmt.Errorf("starting VCS report generation: %w", err)
 	}
 
-	// Store VCS metadata for status updates.
+	// Store VCS metadata for status updates. A merge evaluation reports on
+	// the merged commit that it builds, not on the pull request head: a
+	// status on the head would replace the link to the pull request run.
+	reportSHA := prBuildSHA(event)
 	metadata := vcs.JobMetadata{
 		VCSProvider:   string(event.Provider),
 		Repo:          event.Repository.FullName,
 		PRNumber:      pr.Number,
-		CommitSHA:     pr.HeadSHA,
+		CommitSHA:     reportSHA,
 		StatusContext: "reactorcide/eval",
 		IsEval:        true,
 	}
@@ -871,7 +874,7 @@ func (h *WebhookHandler) processPullRequestEvent(event *vcs.WebhookEvent, client
 
 	// Register a pending check on the commit so branch protection sees it
 	// immediately — don't wait for the worker to pick it up.
-	h.postEvalPendingStatus(job, statusClient, event.Repository.FullName, pr.HeadSHA)
+	h.postEvalPendingStatus(job, statusClient, event.Repository.FullName, reportSHA)
 
 	h.logger.WithFields(logrus.Fields{
 		"job_id":    job.JobID,

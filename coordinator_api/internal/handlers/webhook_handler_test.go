@@ -824,13 +824,14 @@ func TestWebhookHandler_PRMerged_AllowedWhenConfigured(t *testing.T) {
 			CloneURL: "https://github.com/test-org/test-repo.git",
 		},
 		PullRequest: &vcs.PullRequestInfo{
-			Number:  7,
-			Title:   "Merged PR",
-			Action:  "closed",
-			Merged:  true,
-			HeadSHA: "sha-merged",
-			HeadRef: "feature",
-			BaseRef: "main",
+			Number:   7,
+			Title:    "Merged PR",
+			Action:   "closed",
+			Merged:   true,
+			HeadSHA:  "sha-head",
+			MergeSHA: "sha-merge-commit",
+			HeadRef:  "feature",
+			BaseRef:  "main",
 		},
 	}
 
@@ -852,6 +853,13 @@ func TestWebhookHandler_PRMerged_AllowedWhenConfigured(t *testing.T) {
 	// Job should be created because pull_request_merged is allowed
 	require.Len(t, mockStore.CreateJobCalls, 1)
 	assert.Equal(t, "pull_request_merged", mockStore.CreateJobCalls[0].JobEnvVars["REACTORCIDE_EVENT_TYPE"])
+	// The merge evaluation builds and reports on the merged commit. A status
+	// on the head would replace the link to the pull request run.
+	metadata, err := vcs.MetadataFromJob(mockStore.CreateJobCalls[0])
+	require.NoError(t, err)
+	require.NotNil(t, metadata)
+	assert.Equal(t, "sha-merge-commit", metadata.CommitSHA)
+	assert.Equal(t, 7, metadata.PRNumber)
 }
 
 func TestWebhookHandler_TagCreated_AllowedByDefault(t *testing.T) {
