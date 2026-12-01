@@ -12,6 +12,7 @@ import (
 )
 
 var _ store.CIEventChecksStore = PostgresDbStore{}
+var _ store.CIEventCommitPeersStore = PostgresDbStore{}
 
 // WithCIEventChecksLock serializes the checks recompute of one event across
 // replicas. The lock is released when the transaction ends.
@@ -92,4 +93,40 @@ func (ps PostgresDbStore) NewestCIEventForCommit(ctx context.Context, eventID st
 		return eventID, nil
 	}
 	return row.EventID, nil
+}
+
+// ListCommitPeerCIEvents returns, of each other pull request group of the
+// same project and commit as eventID, the newest event that is not a
+// duplicate. It locks the commit first (see store.CIEventCommitPeersStore).
+func (ps PostgresDbStore) ListCommitPeerCIEvents(ctx context.Context, eventID string) ([]models.CIEvent, error) {
+	if !isValidUUID(eventID) {
+		return nil, nil
+	}
+	db := ps.getDB(ctx)
+	var key struct {
+		ProjectID *string
+		CommitSHA string
+	}
+	if err := db.Raw(`SELECT project_id, commit_sha FROM ci_events WHERE event_id = ?`, eventID).Scan(&key).Error; err != nil {
+		return nil, fmt.Errorf("loading the event commit: %w", err)
+	}
+	if key.CommitSHA == "" {
+		return nil, nil
+	}
+	project := ""
+	if key.ProjectID != nil {
+		project = *key.ProjectID
+	}
+	if err := db.Exec("SELECT pg_advisory_xact_lock(hashtext(?)::bigint)", "ci_commit_checks:"+project+":"+key.CommitSHA).Error; err != nil {
+		return nil, fmt.Errorf("acquiring commit checks lock: %w", err)
+	}
+	var peers []models.CIEvent
+	if err := db.Raw(`SELECT DISTINCT ON (n.pr_number) n.* FROM ci_events e
+		JOIN ci_events n ON n.project_id IS NOT DISTINCT FROM e.project_id AND n.commit_sha = e.commit_sha
+		 AND n.pr_number IS DISTINCT FROM e.pr_number AND n.status <> ?
+		WHERE e.event_id = ? AND e.commit_sha <> ''
+		ORDER BY n.pr_number, n.received_at DESC, n.event_id DESC`, models.CIEventStatusDuplicate, eventID).Scan(&peers).Error; err != nil {
+		return nil, fmt.Errorf("listing the other events of the commit: %w", err)
+	}
+	return peers, nil
 }

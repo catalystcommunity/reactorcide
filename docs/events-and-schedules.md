@@ -131,6 +131,12 @@ tag), or the pull request's base commit. A refused CI change makes
 `Reactorcide Checks` fail. When the stored policy cannot be loaded, the eval
 uses the base CI code.
 
+A merged pull request has no proposed CI change. Its trusted CI is the merged
+commit in the base repository, which is also the commit that it builds. The
+policy decides no path for it, and the release jobs run with the default
+profile. The coordinator compares the repository and the commit ID. The
+same commit ID in another repository is a head that the policy decides.
+
 The policy stays in the coordinator API. You can change it at any time. See
 [Organizations and CI Policy](./organizations-and-ci-policy.md).
 
@@ -249,6 +255,13 @@ be `Reactorcide Checks`. A required workflow also counts toward `Reactorcide
 Checks`. An advisory workflow posts no status, also not its `status.context`
 (see [Required Set](./required-set.md)). Thus require only `Reactorcide
 Checks` in branch protection.
+
+A commit has one `Reactorcide Checks` status. When a push and a merged pull
+request build the same commit, the status shows the worse result of the two
+events: a failure before a pending result, and a pending result before a
+success. Its description names the other event, for example `merge of pull
+request #67: 1 workflow failed`. Each event keeps its own result on its event
+page. Thus a passing push cannot hide a failed release.
 
 A workflow with no `status.context` posts no status of its own, also when it
 is a re-run. The statuses of a merge event go on the merged commit, which is
