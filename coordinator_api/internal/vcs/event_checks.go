@@ -393,6 +393,19 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 		// result in every report mode, also silent.
 		u.recordAgreementResult(ctx, event, next.State, next.Description)
 
+		// The commit has one status for all of its events. When another
+		// event of the commit (a push and a merged pull request build the
+		// same commit) has a worse result, the status shows that result, so
+		// a success cannot hide a failure. The event keeps its own state.
+		posted, postedTarget, peerInput := result, target, input
+		if peer, err := u.worstCommitPeer(ctx, eventID, result.State); err != nil {
+			return err
+		} else if peer != nil {
+			posted = EventChecksResult{State: StatusState(peer.ChecksState),
+				Description: commitPeerDescription(peer)}
+			postedTarget, peerInput = peer.ChecksTargetURL, EventChecksInput{}
+		}
+
 		if !u.statusesAllowed(ctx, event.OrgID, event.ProjectID) {
 			// Report mode silent: keep the state for the UI and the API,
 			// post nothing.
@@ -410,7 +423,7 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 		publishCtx, cancel := context.WithTimeout(ctx, eventChecksPublishTimeout)
 		defer cancel()
 		// A GitHub App project gets a check run (docs/github-app.md).
-		if err := u.postEventChecks(ctx, publishCtx, client, event, input, result, target); err != nil {
+		if err := u.postEventChecks(ctx, publishCtx, client, event, peerInput, posted, postedTarget); err != nil {
 			// Nothing is saved, so the next recompute posts again.
 			return fmt.Errorf("updating event checks status: %w", err)
 		}
@@ -429,4 +442,56 @@ func (u *JobStatusUpdater) getEventURL(eventID string) string {
 // aggregate instead of a context of their own.
 func (u *JobStatusUpdater) eventScoped(eventID *string) bool {
 	return eventID != nil && *eventID != "" && u.SupportsEventChecks()
+}
+
+// checksSeverity orders aggregate states: a failure is worse than a pending
+// result, which is worse than a success. An unpublished state is 0.
+func checksSeverity(state StatusState) int {
+	switch state {
+	case StatusFailure, StatusError, StatusCancelled:
+		return 3
+	case StatusPending, StatusRunning:
+		return 2
+	case StatusSuccess:
+		return 1
+	}
+	return 0
+}
+
+// worstCommitPeer returns the other current event of the commit of eventID
+// whose published result is worse than state, or nil.
+func (u *JobStatusUpdater) worstCommitPeer(ctx context.Context, eventID string, state StatusState) (*models.CIEvent, error) {
+	peers, ok := u.store.(store.CIEventCommitPeersStore)
+	if !ok {
+		return nil, nil
+	}
+	events, err := peers.ListCommitPeerCIEvents(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+	var worst *models.CIEvent
+	severity := checksSeverity(state)
+	for i := range events {
+		if s := checksSeverity(StatusState(events[i].ChecksState)); s > severity {
+			worst, severity = &events[i], s
+		}
+	}
+	return worst, nil
+}
+
+// commitPeerDescription names the other event whose result the commit status
+// shows.
+func commitPeerDescription(peer *models.CIEvent) string {
+	source := "push"
+	if peer.PRNumber != nil && *peer.PRNumber > 0 {
+		source = fmt.Sprintf("pull request #%d", *peer.PRNumber)
+		if peer.EventType == string(EventPullRequestMerged) {
+			source = fmt.Sprintf("merge of pull request #%d", *peer.PRNumber)
+		}
+	}
+	description := fmt.Sprintf("%s: %s", source, peer.ChecksDescription)
+	if len(description) > 140 {
+		description = description[:137] + "..."
+	}
+	return description
 }

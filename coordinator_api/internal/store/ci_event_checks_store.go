@@ -32,3 +32,16 @@ type CIEventChecksStore interface {
 type CIEventSupersedeStore interface {
 	NewestCIEventForCommit(ctx context.Context, eventID string) (string, error)
 }
+
+// CIEventCommitPeersStore finds the other current events of the commit of an
+// event: of each other pull request group (a push has none), the newest
+// event that is not a duplicate. A push and a merged pull request can build
+// the same commit. They share the commit's one "Reactorcide Checks" status,
+// so the status shows the worst of their results.
+type CIEventCommitPeersStore interface {
+	// ListCommitPeerCIEvents first takes a lock on the commit in the
+	// transaction of ctx (WithCIEventChecksLock), so the publishes of the
+	// events of one commit run one after the other. Call it after the event
+	// lock, never before.
+	ListCommitPeerCIEvents(ctx context.Context, eventID string) ([]models.CIEvent, error)
+}

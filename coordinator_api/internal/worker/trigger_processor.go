@@ -683,7 +683,7 @@ func policySnapshot(parentJob *models.Job) (*cipolicy.Policy, error) {
 // and there is nothing to decide.
 func noCandidatePathDecisions(parentJob *models.Job, changedCIPaths []string) []ciPathDecision {
 	runAuthority, _ := runAuthoritySnapshot(parentJob)
-	if runAuthority.Gated || (parentJob.CISHA != "" && parentJob.CISHA == stringValue(parentJob.SourceRef)) {
+	if runAuthority.Gated || trustedCIIsEventRevision(parentJob) {
 		return nil
 	}
 	var decisions []ciPathDecision
@@ -696,6 +696,28 @@ func noCandidatePathDecisions(parentJob *models.Job, changedCIPaths []string) []
 		decisions = append(decisions, decision)
 	}
 	return decisions
+}
+
+// trustedCIIsEventRevision reports whether the trusted CI of an evaluation
+// is the event's own revision: the same repository and the same commit. This
+// is true for a push to the default branch, a tag, and a merged pull request,
+// where the trusted CI is the merged tree. The changed CI files of such an
+// event are already trusted, and no head proposes a change to them.
+func trustedCIIsEventRevision(parentJob *models.Job) bool {
+	ciSHA, sourceSHA := strings.TrimSpace(parentJob.CISHA), strings.TrimSpace(stringValue(parentJob.SourceRef))
+	if ciSHA == "" || ciSHA != sourceSHA {
+		return false
+	}
+	ciRepository := repositoryIdentity(parentJob.CIRepository)
+	return ciRepository != "" && ciRepository == repositoryIdentity(stringValue(parentJob.SourceURL))
+}
+
+// repositoryIdentity normalizes a Git repository URL for comparison: no
+// surrounding space, no trailing slash or ".git", and lower case.
+func repositoryIdentity(url string) string {
+	value := strings.TrimRight(strings.TrimSpace(url), "/")
+	value = strings.TrimSuffix(value, ".git")
+	return strings.ToLower(strings.TrimRight(value, "/"))
 }
 
 func candidateMap(candidates []triggerWorkflowSpec) (map[string]triggerWorkflowSpec, error) {
@@ -742,6 +764,14 @@ func (tp *TriggerProcessor) selectPolicyCandidates(ctx context.Context, parentJo
 	headByID, err := candidateMap(candidates.Head)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	// When the trusted CI is the event's own revision (a merged pull
+	// request), the head candidates are the trusted tree. They propose no CI
+	// change, so the policy has no path to decide, and the base definitions
+	// run with the default profile.
+	eventRevisionIsTrusted := trustedCIIsEventRevision(parentJob)
+	if eventRevisionIsTrusted {
+		changedCIPaths = nil
 	}
 
 	defaultProfile := "standard"
@@ -898,7 +928,9 @@ func (tp *TriggerProcessor) selectPolicyCandidates(ctx context.Context, parentJo
 		// "workflow_id_explicit"). Declaring `id:` remains the documented
 		// practice: it keeps a rename from silently changing a workflow's
 		// security identity.
-		if !hasHead {
+		if eventRevisionIsTrusted {
+			baseReasons = []string{"the trusted CI is the revision of this event; no head proposes a CI change"}
+		} else if !hasHead {
 			baseReasons = []string{"the head revision has no workflow with this ID"}
 		} else if !head.EventMatched {
 			baseReasons = []string{"the head definition does not match this event"}

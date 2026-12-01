@@ -211,8 +211,8 @@ func TestReleaseOnlyChange_WildcardRuleAccepts(t *testing.T) {
 // revision (a push to the default branch, a tag) refuses nothing. Another
 // revision refuses each changed file, unless override-ci accepts it.
 func TestNoCandidatePathDecisions(t *testing.T) {
-	head := "pushed-sha"
-	parent := &models.Job{SourceRef: &head, CISHA: head, JobEnvVars: models.JSONB{}}
+	head, repository := "pushed-sha", "https://example.test/org/repo.git"
+	parent := &models.Job{SourceURL: &repository, SourceRef: &head, CIRepository: repository, CISHA: head, JobEnvVars: models.JSONB{}}
 	if decisions := noCandidatePathDecisions(parent, []string{releaseControlJob}); len(decisions) != 0 {
 		t.Fatalf("the event's own CI ran; nothing may be refused: %+v", decisions)
 	}
