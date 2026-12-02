@@ -148,9 +148,10 @@ type projectSpec struct {
 	RepoURL      string `json:"repo_url,omitempty" yaml:"repo_url,omitempty"`
 	Organization string `json:"org,omitempty" yaml:"org,omitempty"`
 
-	Enabled           *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	TargetBranches    []string `json:"target_branches,omitempty" yaml:"target_branches,omitempty"`
-	AllowedEventTypes []string `json:"allowed_event_types,omitempty" yaml:"allowed_event_types,omitempty"`
+	Enabled           *bool     `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	TargetBranches    []string  `json:"target_branches,omitempty" yaml:"target_branches,omitempty"`
+	PushRefs          *[]string `json:"push_refs,omitempty" yaml:"push_refs,omitempty"`
+	AllowedEventTypes []string  `json:"allowed_event_types,omitempty" yaml:"allowed_event_types,omitempty"`
 
 	DefaultCISourceType string `json:"default_ci_source_type,omitempty" yaml:"default_ci_source_type,omitempty"`
 	DefaultCISourceURL  string `json:"default_ci_source_url,omitempty" yaml:"default_ci_source_url,omitempty"`
@@ -205,6 +206,7 @@ func projectSpecFlags() []cli.Flag {
 		&cli.StringFlag{Name: "repo-url", Usage: "Repository clone URL"},
 		&cli.StringFlag{Name: "org", Usage: "Organization name"},
 		&cli.BoolFlag{Name: "enabled", Usage: "Enable webhook-triggered jobs for this project"},
+		&cli.StringSliceFlag{Name: "push-ref", Usage: "Exact Git ref that may trigger push CI (repeatable)"},
 		&cli.StringSliceFlag{Name: "target-branch", Usage: "Branch that may trigger jobs (repeatable)"},
 		&cli.StringSliceFlag{Name: "allowed-event-type", Usage: "VCS event type that may trigger jobs (repeatable)"},
 		&cli.StringFlag{Name: "ci-source-type", Usage: "Default CI source type"},
@@ -276,6 +278,10 @@ func loadProjectSpec(ctx *cli.Context) (*projectSpec, error) {
 		timeout := ctx.Int("timeout-seconds")
 		spec.DefaultTimeoutSeconds = &timeout
 	}
+	if ctx.IsSet("push-ref") {
+		refs := ctx.StringSlice("push-ref")
+		spec.PushRefs = &refs
+	}
 	if ctx.IsSet("target-branch") {
 		spec.TargetBranches = ctx.StringSlice("target-branch")
 	}
@@ -330,6 +336,9 @@ func renderProject(format string, p *projectResponse) error {
 		fmt.Fprintf(w, "default_runner_image\t%s\n", p.DefaultRunnerImage)
 		if p.DefaultCISourceURL != "" {
 			fmt.Fprintf(w, "default_ci_source_url\t%s\n", p.DefaultCISourceURL)
+		}
+		if p.PushRefs != nil {
+			fmt.Fprintf(w, "push_refs\t%v\n", *p.PushRefs)
 		}
 		if len(p.TargetBranches) > 0 {
 			fmt.Fprintf(w, "target_branches\t%v\n", p.TargetBranches)

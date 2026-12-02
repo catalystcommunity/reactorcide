@@ -887,6 +887,12 @@ func (h *WebhookHandler) processPullRequestEvent(event *vcs.WebhookEvent, client
 	return nil
 }
 
+func shouldProcessPush(project *models.Project, event *vcs.WebhookEvent) bool {
+	ref := event.Push.Ref
+	return (event.GenericEvent != vcs.EventPush || project.AllowsPushRef(ref)) &&
+		project.ShouldProcessEvent(string(event.GenericEvent), extractBranchOrTag(ref))
+}
+
 // processPushEvent processes a push event.
 // The project parameter may be non-nil if it was already looked up during
 // webhook secret resolution. If nil, the project is fetched by repo URL.
@@ -918,7 +924,7 @@ func (h *WebhookHandler) processPushEvent(event *vcs.WebhookEvent, client vcs.Cl
 	}
 
 	// Apply event filtering using the generic event type
-	if !project.ShouldProcessEvent(string(event.GenericEvent), branch) {
+	if !shouldProcessPush(project, event) {
 		h.logger.WithFields(logrus.Fields{
 			"project":       project.Name,
 			"generic_event": string(event.GenericEvent),

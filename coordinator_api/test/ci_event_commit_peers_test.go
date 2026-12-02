@@ -111,3 +111,65 @@ func TestCIEventChecks_PushDoesNotHideFailedRelease(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "failure", stored.ChecksState)
 }
+
+func TestCIEventChecks_PushRefScopeRecoversCurrentPR(t *testing.T) {
+	ctx := context.Background()
+	events := ciEventStore(t)
+	owner := createTestUser(t)
+	project := createTestProject(t, owner.UserID, "https://example.invalid/"+uniqueName("repo"), false)
+	cleanupProjectEvents(t, project.ProjectID)
+	checks := store.AppStore.(store.CIEventChecksStore)
+	client := &countingStatusClient{}
+	updater := vcs.NewJobStatusUpdater()
+	updater.SetStore(store.AppStore)
+	updater.AddVCSClient(vcs.GitHub, client)
+	number := 35
+	record := func(pr bool, workflowStatus string) string {
+		ev := newTestCIEvent(project, uniqueName("delivery"), uniqueName("semantic"))
+		ev.Ref, ev.Branch = "refs/heads/topic", "topic"
+		if pr {
+			ev.EventType, ev.PRNumber, ev.Branch = "pull_request_updated", &number, "main"
+		}
+		saved, _, err := events.RecordCIEvent(ctx, ev)
+		require.NoError(t, err)
+		require.NoError(t, events.SetCIEventStatus(ctx, saved.EventID, models.CIEventStatusEvaluated))
+		if !pr {
+			require.NoError(t, checks.SetCIEventPolicyViolationCount(ctx, saved.EventID, 1))
+		}
+		if pr {
+			wf := &models.WorkflowInstance{UserID: owner.UserID, OrgID: project.OrgID, ProjectID: &project.ProjectID, Name: "pr", Status: workflowStatus, QueueName: "reactorcide-jobs", EventID: &saved.EventID}
+			require.NoError(t, postgres_store.PostgresStore.CreateWorkflowInstance(ctx, wf))
+		}
+		return saved.EventID
+	}
+	publish := func(id string) {
+		require.NoError(t, updater.PublishEventChecks(ctx, id))
+	}
+	lastState := func() vcs.StatusState {
+		updates := client.snapshot()
+		require.NotEmpty(t, updates)
+		return updates[len(updates)-1].State
+	}
+	push := record(false, "")
+	publish(push)
+	publish(record(true, "success"))
+	require.Equal(t, vcs.StatusFailure, lastState(), "the default includes the refused push")
+	project.PushRefs = []string{"refs/heads/main"}
+	require.NoError(t, store.AppStore.UpdateProject(ctx, project))
+	for _, pushFirst := range []bool{true, false} {
+		for workflowStatus, want := range map[string]vcs.StatusState{"success": vcs.StatusSuccess, "failed": vcs.StatusFailure} {
+			if pushFirst {
+				publish(push)
+			}
+			publish(record(true, workflowStatus))
+			if !pushFirst {
+				publish(push)
+			}
+			require.Equal(t, want, lastState())
+		}
+	}
+	stored, err := events.GetCIEvent(ctx, push)
+	require.NoError(t, err)
+	require.Equal(t, 1, stored.PolicyViolationCount)
+	require.Equal(t, string(vcs.StatusFailure), stored.ChecksState)
+}

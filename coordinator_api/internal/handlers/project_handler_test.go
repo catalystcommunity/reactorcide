@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -849,6 +850,29 @@ func TestProjectHandler_DeleteProject(t *testing.T) {
 			assert.Equal(t, tt.expectedStatus, w.Code)
 		})
 	}
+}
+
+func TestProjectPushRefsRequireOwner(t *testing.T) {
+	project := testProject(uuid.NewString())
+	project.OrgID = "test-user-id"
+	mock := &ProjectMockStore{GetProjectByIDFunc: func(context.Context, string) (*models.Project, error) { p := *project; return &p, nil }}
+	handler := NewProjectHandler(mock)
+	update := func(body string) *httptest.ResponseRecorder {
+		req := withProjectID(withUser(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))), project.ProjectID)
+		w := httptest.NewRecorder()
+		handler.UpdateProject(w, req)
+		return w
+	}
+	w := update(`{"push_refs":["refs/heads/main"]}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Len(t, mock.UpdateProjectCalls, 1)
+	require.Equal(t, []string{"refs/heads/main"}, []string(mock.UpdateProjectCalls[0].PushRefs))
+	require.Equal(t, http.StatusBadRequest, update(`{"push_refs":["main"]}`).Code)
+	require.Equal(t, http.StatusOK, update(`{"push_refs":[]}`).Code)
+	require.Empty(t, mock.UpdateProjectCalls[1].PushRefs)
+	project.OrgID = "another-org"
+	require.Equal(t, http.StatusForbidden, update(`{"push_refs":[]}`).Code)
+	require.Len(t, mock.UpdateProjectCalls, 2)
 }
 
 func TestProjectHandler_ApplySecretGrants_DryRunPrune(t *testing.T) {

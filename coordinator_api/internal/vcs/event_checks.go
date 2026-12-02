@@ -308,9 +308,10 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 		if err != nil {
 			return err
 		}
-		if newestID != "" && newestID != eventID {
-			eventID = newestID
+		if newestID == "" {
+			return nil
 		}
+		eventID = newestID
 	}
 	return checksStore.WithCIEventChecksLock(ctx, eventID, func(ctx context.Context) error {
 		event, err := events.GetCIEvent(ctx, eventID)

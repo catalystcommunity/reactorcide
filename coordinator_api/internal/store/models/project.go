@@ -1,6 +1,7 @@
 package models
 
 import (
+	"slices"
 	"time"
 
 	"github.com/lib/pq"
@@ -47,6 +48,7 @@ type Project struct {
 	// Event filtering configuration
 	Enabled           bool           `gorm:"default:true;not null" json:"enabled"`
 	TargetBranches    pq.StringArray `gorm:"type:text[];default:ARRAY['main','master','develop']" json:"target_branches"`
+	PushRefs          pq.StringArray `gorm:"type:text[];default:'{}'" json:"push_refs"`
 	AllowedEventTypes pq.StringArray `gorm:"type:text[];default:ARRAY['push','pull_request_opened','pull_request_updated','tag_created']" json:"allowed_event_types"`
 
 	// Default CI source configuration (trusted CI code)
@@ -196,6 +198,11 @@ func (SecretGrant) TableName() string {
 // should be false when the project has no owning user (UserID is nil).
 func (p *Project) IsEffectivelyPrivate(orgIsPrivate bool) bool {
 	return p.IsPrivate || orgIsPrivate
+}
+
+// AllowsPushRef reports whether an exact Git ref is in the project push scope.
+func (p *Project) AllowsPushRef(ref string) bool {
+	return len(p.PushRefs) == 0 || slices.Contains(p.PushRefs, ref)
 }
 
 // ShouldProcessEvent checks if an event should trigger CI based on filtering rules

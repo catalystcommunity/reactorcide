@@ -73,9 +73,13 @@ func (ps PostgresDbStore) SetCIEventPolicyViolationCount(ctx context.Context, ev
 	return ps.updateCIEvent(ctx, eventID, map[string]interface{}{"policy_violation_count": count})
 }
 
+// Apply the current project setting before choosing the newest event in each
+// group. Older, excluded pushes remain available through the event audit API.
+const checksPushRefScope = `(n.event_type <> 'push' OR coalesce(cardinality(p.push_refs), 0) = 0 OR n.ref = ANY(p.push_refs))`
+
 // NewestCIEventForCommit returns the newest event that is not a duplicate for
 // the same project, commit, and pull request as eventID. It returns eventID
-// itself when no newer event exists.
+// itself when it is current, or an empty ID if no event is in scope.
 func (ps PostgresDbStore) NewestCIEventForCommit(ctx context.Context, eventID string) (string, error) {
 	if !isValidUUID(eventID) {
 		return eventID, nil
@@ -84,13 +88,11 @@ func (ps PostgresDbStore) NewestCIEventForCommit(ctx context.Context, eventID st
 	err := ps.getDB(ctx).Raw(`SELECT n.event_id FROM ci_events e
 		JOIN ci_events n ON n.project_id IS NOT DISTINCT FROM e.project_id AND n.commit_sha = e.commit_sha
 		 AND n.pr_number IS NOT DISTINCT FROM e.pr_number AND n.status <> ?
-		WHERE e.event_id = ? AND e.commit_sha <> ''
+		LEFT JOIN projects p ON p.project_id = n.project_id
+		WHERE e.event_id = ? AND e.commit_sha <> '' AND `+checksPushRefScope+`
 		ORDER BY n.received_at DESC, n.event_id DESC LIMIT 1`, models.CIEventStatusDuplicate, eventID).Scan(&row).Error
 	if err != nil {
 		return "", fmt.Errorf("finding the newest event for the commit: %w", err)
-	}
-	if row.EventID == "" {
-		return eventID, nil
 	}
 	return row.EventID, nil
 }
@@ -124,7 +126,8 @@ func (ps PostgresDbStore) ListCommitPeerCIEvents(ctx context.Context, eventID st
 	if err := db.Raw(`SELECT DISTINCT ON (n.pr_number) n.* FROM ci_events e
 		JOIN ci_events n ON n.project_id IS NOT DISTINCT FROM e.project_id AND n.commit_sha = e.commit_sha
 		 AND n.pr_number IS DISTINCT FROM e.pr_number AND n.status <> ?
-		WHERE e.event_id = ? AND e.commit_sha <> ''
+		LEFT JOIN projects p ON p.project_id = n.project_id
+		WHERE e.event_id = ? AND e.commit_sha <> '' AND `+checksPushRefScope+`
 		ORDER BY n.pr_number, n.received_at DESC, n.event_id DESC`, models.CIEventStatusDuplicate, eventID).Scan(&peers).Error; err != nil {
 		return nil, fmt.Errorf("listing the other events of the commit: %w", err)
 	}
