@@ -45,6 +45,9 @@ const vcsstarCallTimeout = 30 * time.Second
 // signed event names any more. A newer event names the new head.
 var ErrVCSStarHeadMoved = errors.New("the pull request head moved after the event")
 
+// ErrVCSStarReviewRevisionChanged means the requested review snapshot is obsolete.
+var ErrVCSStarReviewRevisionChanged = errors.New("the pull request head or base changed before review evaluation")
+
 // VCSStarClient is the VCSStar provider client.
 type VCSStarClient struct {
 	baseURL   string
@@ -522,9 +525,6 @@ func (c *VCSStarClient) pullRequestInfo(ctx context.Context, repo string, pr *ap
 		AuthorLogin: vcsstarLogin(pr.Author),
 		HTMLURL:     fmt.Sprintf("%s/%s/pulls/%d", c.baseURL, repo, pr.Number),
 	}
-	if pr.MergeBaseSha != nil {
-		info.MergeBaseSHA = *pr.MergeBaseSha
-	}
 	if pr.Body != nil {
 		info.Description = *pr.Body
 	}
@@ -755,9 +755,18 @@ func (c *VCSStarClient) ListPRFiles(ctx context.Context, repo string, pr *PullRe
 	if err != nil {
 		return nil, err
 	}
-	base := pr.BaseSHA
-	if pr.MergeBaseSHA != "" {
-		base = pr.MergeBaseSHA
+	// The list operation can return a cached merge base after a push. Get
+	// refreshes it. Use it only if both revisions still match the event.
+	current, err := c.getPR(ctx, repo, pr.Number)
+	if err != nil {
+		return nil, err
+	}
+	if current.HeadSha != pr.HeadSHA || current.BaseSha != pr.BaseSHA {
+		return nil, ErrVCSStarReviewRevisionChanged
+	}
+	base := current.BaseSha
+	if current.MergeBaseSha != nil && *current.MergeBaseSha != "" {
+		base = *current.MergeBaseSha
 	}
 	seen := map[string]bool{}
 	var paths []string

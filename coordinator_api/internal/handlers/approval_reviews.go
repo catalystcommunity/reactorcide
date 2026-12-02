@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -53,6 +54,9 @@ func (h *WebhookHandler) evaluateHeadReviews(ctx context.Context, project *model
 		var listErr error
 		if ok {
 			changed, listErr = lister.ListPRFiles(ctx, target.Repo, pr)
+		}
+		if errors.Is(listErr, vcs.ErrVCSStarReviewRevisionChanged) {
+			return nil, listErr
 		}
 		if !ok || listErr != nil {
 			changedKnown = false
