@@ -55,7 +55,10 @@ func (f *wireVCSStar) serve(t *testing.T) *httptest.Server {
 		case "PullRequests/list":
 			var page api.PrPage
 			if f.pr.State == "open" {
-				page.PullRequests = []api.PullRequest{f.pr}
+				listed := f.pr
+				// VCSStar refreshes the cached merge base only on get.
+				listed.MergeBaseSha = nil
+				page.PullRequests = []api.PullRequest{listed}
 			}
 			payload, err := api.EncodePrPage(page)
 			reply("PrPage", payload, err)
