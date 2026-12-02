@@ -262,6 +262,7 @@ func TestGitHubDeliveryIgnoredWhileVCSStarIsTheEventSource(t *testing.T) {
 // requests.
 func TestVCSStarBasePushEvaluatesOpenPullRequests(t *testing.T) {
 	env := newVCSStarTestEnv(t)
+	env.project.PushRefs = []string{"refs/heads/main"}
 	newBase := "b000000000000000000000000000000000000002"
 	env.client.resolve = func(ev *vcs.VCSStarEvent) (*vcs.WebhookEvent, error) {
 		return &vcs.WebhookEvent{Provider: vcs.VCSStar, EventType: "push", GenericEvent: vcs.EventPush, SenderLogin: "maintainer@example.com",
@@ -292,4 +293,40 @@ func TestVCSStarBasePushEvaluatesOpenPullRequests(t *testing.T) {
 	w = env.deliver(t, "push", "d-2", "test-secret", body)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Len(t, env.store.CreateJobCalls, 2)
+}
+
+func TestProjectPushScopeBeforeAdmission(t *testing.T) {
+	env := newVCSStarTestEnv(t)
+	env.project.TargetBranches = nil
+	env.project.PushRefs = []string{"refs/heads/main"}
+	for _, tc := range []struct {
+		ref      string
+		kind     vcs.EventType
+		admitted bool
+	}{
+		{"refs/heads/topic", vcs.EventPush, false},
+		{"refs/heads/main", vcs.EventPush, true},
+		{"refs/tags/v1", vcs.EventTagCreated, true},
+	} {
+		ev := &vcs.WebhookEvent{GenericEvent: tc.kind, Push: &vcs.PushInfo{Ref: tc.ref}}
+		require.Equal(t, tc.admitted, shouldProcessPush(env.project, ev), tc.ref)
+	}
+	push := &vcs.WebhookEvent{Provider: vcs.VCSStar, GenericEvent: vcs.EventPush,
+		Push: &vcs.PushInfo{Ref: "refs/heads/topic", After: vcsstarTestHead}}
+	for _, pushFirst := range []bool{true, false} {
+		env := newVCSStarTestEnv(t)
+		env.project.TargetBranches = nil
+		env.project.PushRefs = []string{"refs/heads/main"}
+		if pushFirst {
+			require.NoError(t, env.handler.processPushEvent(push, env.client, env.project))
+		}
+		w := env.deliver(t, "pr_opened", "d-1", "test-secret", vcsstarPRBody(t, 3))
+		require.Equal(t, http.StatusOK, w.Code)
+		if !pushFirst {
+			require.NoError(t, env.handler.processPushEvent(push, env.client, env.project))
+		}
+		require.Len(t, env.store.events, 1)
+		require.NotNil(t, env.store.events[0].PRNumber)
+		require.Len(t, env.store.CreateJobCalls, 1)
+	}
 }

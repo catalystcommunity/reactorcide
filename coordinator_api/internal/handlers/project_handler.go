@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -83,6 +84,7 @@ type CreateProjectRequest struct {
 
 	Enabled           *bool    `json:"enabled,omitempty"`
 	TargetBranches    []string `json:"target_branches,omitempty"`
+	PushRefs          []string `json:"push_refs,omitempty"`
 	AllowedEventTypes []string `json:"allowed_event_types,omitempty"`
 
 	DefaultCISourceType string `json:"default_ci_source_type,omitempty"`
@@ -117,6 +119,7 @@ type UpdateProjectRequest struct {
 
 	Enabled           *bool    `json:"enabled,omitempty"`
 	TargetBranches    []string `json:"target_branches,omitempty"`
+	PushRefs          []string `json:"push_refs,omitempty"`
 	AllowedEventTypes []string `json:"allowed_event_types,omitempty"`
 
 	DefaultCISourceType *string `json:"default_ci_source_type,omitempty"`
@@ -187,6 +190,7 @@ type ProjectResponse struct {
 
 	Enabled           bool     `json:"enabled"`
 	TargetBranches    []string `json:"target_branches"`
+	PushRefs          []string `json:"push_refs"`
 	AllowedEventTypes []string `json:"allowed_event_types"`
 
 	DefaultCISourceType string `json:"default_ci_source_type"`
@@ -281,6 +285,7 @@ func projectToResponse(p *models.Project) ProjectResponse {
 		RepoURL:               p.RepoURL,
 		Enabled:               p.Enabled,
 		TargetBranches:        p.TargetBranches,
+		PushRefs:              p.PushRefs,
 		AllowedEventTypes:     p.AllowedEventTypes,
 		DefaultCISourceType:   string(p.DefaultCISourceType),
 		DefaultCISourceURL:    p.DefaultCISourceURL,
@@ -300,6 +305,15 @@ func projectToResponse(p *models.Project) ProjectResponse {
 		DynamicJobs:           p.DynamicJobs,
 		DraftPRs:              p.DraftPRs,
 	}
+}
+
+func validatePushRefs(refs []string) error {
+	for _, ref := range refs {
+		if !strings.HasPrefix(ref, "refs/") || strings.HasSuffix(ref, "/") || strings.ContainsAny(ref, " *?[~^:\\") {
+			return fmt.Errorf("%w: push_refs requires exact, fully qualified Git refs", store.ErrInvalidInput)
+		}
+	}
+	return nil
 }
 
 // CreateProject handles POST /api/v1/projects
@@ -357,6 +371,13 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 
 	if req.Enabled != nil {
 		project.Enabled = *req.Enabled
+	}
+	if req.PushRefs != nil {
+		if err := validatePushRefs(req.PushRefs); err != nil {
+			h.respondWithError(w, http.StatusBadRequest, err)
+			return
+		}
+		project.PushRefs = req.PushRefs
 	}
 	if req.TargetBranches != nil {
 		project.TargetBranches = req.TargetBranches
@@ -669,6 +690,27 @@ func (h *ProjectHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Enabled != nil {
 		project.Enabled = *req.Enabled
+	}
+	if req.PushRefs != nil {
+		roleStore, ok := h.store.(authz.RoleStore)
+		if !ok {
+			h.respondWithError(w, http.StatusForbidden, store.ErrForbidden)
+			return
+		}
+		owner, err := authz.NewResolver(roleStore).IsProjectOwner(r.Context(), authz.IdentityFromPrincipal(principal, user), projectID)
+		if err != nil {
+			h.respondWithError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if !owner {
+			h.respondWithError(w, http.StatusForbidden, store.ErrForbidden)
+			return
+		}
+		if err := validatePushRefs(req.PushRefs); err != nil {
+			h.respondWithError(w, http.StatusBadRequest, err)
+			return
+		}
+		project.PushRefs = req.PushRefs
 	}
 	if req.TargetBranches != nil {
 		project.TargetBranches = req.TargetBranches

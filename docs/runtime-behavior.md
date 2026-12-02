@@ -450,3 +450,24 @@ check found 7 of 7558 finished jobs that ran longer than their timeout.
 
 These metrics have no workflow or project label, because a large repository
 can have thousands of workflows.
+
+## Select refs for push CI
+
+Use the project setting `push_refs` to select exact Git refs for push CI.
+For example, this command permits pushes to `main` for a project.
+
+```sh
+reactorcide projects update --push-ref refs/heads/main PROJECT_ID
+```
+
+Repeat `--push-ref` for each ref. The existing event and target branch
+settings also apply. The coordinator checks the push ref before it starts
+CI policy evaluation. Pull requests, tag events, and evaluation of open
+pull requests after a base move keep their own event rules. An empty list
+permits all push refs. To clear the list, use `projects update --file`
+with a YAML file that contains `push_refs: []`.
+
+After you change the scope, a run approver can post `/reactorcide rerun`
+on an open pull request. The coordinator evaluates the current head and
+base. The aggregate uses the current push scope. The event history keeps
+the original push and its policy decision.

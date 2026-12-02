@@ -73,7 +73,7 @@ func (h *WebhookHandler) refuseRateLimitedWebhook(w http.ResponseWriter, project
 			return false
 		}
 	case event.Push != nil:
-		if event.Push.Deleted || !project.ShouldProcessEvent(string(event.GenericEvent), extractBranchOrTag(event.Push.Ref)) {
+		if event.Push.Deleted || !shouldProcessPush(project, event) {
 			return false
 		}
 	default:
