@@ -522,6 +522,9 @@ func (c *VCSStarClient) pullRequestInfo(ctx context.Context, repo string, pr *ap
 		AuthorLogin: vcsstarLogin(pr.Author),
 		HTMLURL:     fmt.Sprintf("%s/%s/pulls/%d", c.baseURL, repo, pr.Number),
 	}
+	if pr.MergeBaseSha != nil {
+		info.MergeBaseSHA = *pr.MergeBaseSha
+	}
 	if pr.Body != nil {
 		info.Description = *pr.Body
 	}
@@ -747,25 +750,21 @@ func (c *VCSStarClient) GetPRInfo(ctx context.Context, repo string, prNumber int
 
 // ListPRFiles lists the paths that a pull request changes, from the merge
 // base (or the base) to the head.
-func (c *VCSStarClient) ListPRFiles(ctx context.Context, repo string, prNumber int) ([]string, error) {
-	pr, err := c.getPR(ctx, repo, prNumber)
-	if err != nil {
-		return nil, err
-	}
+func (c *VCSStarClient) ListPRFiles(ctx context.Context, repo string, pr *PullRequestInfo) ([]string, error) {
 	ref, err := vcsstarRepoRef(repo)
 	if err != nil {
 		return nil, err
 	}
-	base := pr.BaseSha
-	if pr.MergeBaseSha != nil && *pr.MergeBaseSha != "" {
-		base = *pr.MergeBaseSha
+	base := pr.BaseSHA
+	if pr.MergeBaseSHA != "" {
+		base = pr.MergeBaseSHA
 	}
 	seen := map[string]bool{}
 	var paths []string
 	var cursor *string
 	for page := 0; page < 50; page++ {
 		callCtx, cancel := context.WithTimeout(ctx, vcsstarCallTimeout)
-		diff, err := c.repos.Diff(callCtx, api.DiffRequest{Ctx: newCtx(), Repo: ref, Base: base, Head: pr.HeadSha,
+		diff, err := c.repos.Diff(callCtx, api.DiffRequest{Ctx: newCtx(), Repo: ref, Base: base, Head: pr.HeadSHA,
 			Page: &api.Page{Cursor: cursor}})
 		cancel()
 		if err != nil {
@@ -784,7 +783,7 @@ func (c *VCSStarClient) ListPRFiles(ctx context.Context, repo string, prNumber i
 		}
 		cursor = diff.NextCursor
 	}
-	return nil, fmt.Errorf("vcsstar: the diff of %s#%d has too many pages", repo, prNumber)
+	return nil, fmt.Errorf("vcsstar: the diff of %s#%d has too many pages", repo, pr.Number)
 }
 
 // VCSStarServerInfo is the identity of an instance.

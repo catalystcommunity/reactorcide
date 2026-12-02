@@ -293,13 +293,12 @@ func (h *WebhookHandler) reevaluateForBaseMove(ctx context.Context, project *mod
 	}
 	starter := h.webhookActor(ctx, push)
 	for _, pr := range prs {
-		if pr.HeadSHA == "" {
+		// A later push can move the base before this delivery arrives.
+		if pr.HeadSHA == "" || pr.BaseSHA != push.Push.After {
 			continue
 		}
-		current := *pr
-		current.BaseSHA = push.Push.After
 		target := &prTarget{Provider: vcs.VCSStar, Repo: push.Repository.FullName, CloneURL: push.Repository.CloneURL,
-			Client: client, PR: &current}
+			Client: client, PR: pr}
 		id := fmt.Sprintf("%d:%s", pr.Number, push.Push.After)
 		h.startCoordinatorEvent(ctx, project, target, models.CIEventSourceBaseMoved, id, starter)
 	}

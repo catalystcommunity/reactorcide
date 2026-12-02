@@ -791,8 +791,9 @@ func (h *WebhookHandler) processPullRequestEvent(event *vcs.WebhookEvent, client
 	}
 	reviewTarget := &prTarget{Provider: event.Provider, Repo: event.Repository.FullName, CloneURL: event.Repository.CloneURL,
 		Client: statusClient, PR: pr}
-	if event.Coordinator == nil && event.GenericEvent != vcs.EventPullRequestMerged && event.GenericEvent != vcs.EventPullRequestClosed {
-		// A new head needs its reviews again.
+	baseMoved := event.Coordinator != nil && event.Coordinator.Source == models.CIEventSourceBaseMoved
+	openPREvent := event.Coordinator == nil && event.GenericEvent != vcs.EventPullRequestMerged && event.GenericEvent != vcs.EventPullRequestClosed
+	if openPREvent || baseMoved {
 		h.publishReviewsStatus(context.Background(), project, reviewTarget)
 	}
 	// Drafts and shed levels (plan item D4): a skipped draft records the

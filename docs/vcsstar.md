@@ -238,6 +238,11 @@ starts a new evaluation of each open pull request into that branch, at most
 admission actor is the earlier actor of the head, not the person who pushed
 the base. The pusher is recorded as the starter.
 
+The coordinator also evaluates required reviews against the changed files for
+the new base. It posts `Reactorcide Reviews` with the head SHA and the base
+SHA of that evaluation. An acceptance still applies to the same head. A new
+head needs a new acceptance if a required review applies.
+
 ### Difference from GitHub
 
 GitHub's strict rule ("Require branches to be up to date") requires that the
