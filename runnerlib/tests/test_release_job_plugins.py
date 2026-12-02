@@ -73,7 +73,10 @@ def test_tag_release_reuses_draft_and_pushes_planned_tag(
     )
     monkeypatch.setattr(plugin, "_release_metadata", release_metadata)
 
+    wait = Mock()
+    monkeypatch.setattr(plugin, "_wait_for_github_ref", wait)
     plugin.tag_release(tmp_path)
+    wait.assert_called_once_with(tmp_path, "refs/heads/main", plugin._source_sha(tmp_path))
 
     assert release_metadata.call_args_list[0].kwargs == {}
     assert release_metadata.call_args_list[1].kwargs == {"push": True}
@@ -102,7 +105,10 @@ def test_tag_release_creates_draft_before_push(monkeypatch, tmp_path):
     github_request = Mock(return_value={"id": 9, "tag_name": "v1.2.3"})
     monkeypatch.setattr(plugin, "_github_request", github_request)
 
+    wait = Mock()
+    monkeypatch.setattr(plugin, "_wait_for_github_ref", wait)
     plugin.tag_release(tmp_path)
+    wait.assert_called_once_with(tmp_path, "refs/heads/main", plugin._source_sha(tmp_path))
 
     _, path = github_request.call_args.args
     payload = github_request.call_args.kwargs["payload"]
@@ -223,37 +229,25 @@ def test_semver_push_uses_git_push_environment(monkeypatch, tmp_path):
     assert plugin._run.call_args.kwargs["env"] is push_environment
 
 
-def test_git_push_environment_uses_askpass_without_embedding_token(
-    monkeypatch,
-    tmp_path,
-):
+def test_git_push_environment_scopes_native_credentials(monkeypatch, tmp_path):
     plugin = _load_release_plugin()
-    token = "github-secret-value"
-    monkeypatch.setenv("REACTORCIDE_REPO", "owner/repository")
-    monkeypatch.setenv("GITHUB_PAT", token)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/job/vcs-auth/gitconfig")
-    monkeypatch.setattr(
-        plugin,
-        "_run",
-        Mock(
-            return_value=subprocess.CompletedProcess(
-                args=[],
-                returncode=0,
-                stdout="https://github.com/owner/repository.git\n",
-                stderr="",
-            )
-        ),
-    )
+    sha = "1" * 40
+    monkeypatch.setenv("REACTORCIDE_SHA", sha)
+    monkeypatch.setenv("REACTORCIDE_CI_SOURCE_URL", plugin.VCSSTAR_URL)
+    monkeypatch.setenv("VCSSTAR_GIT_TOKEN", "fixture-writer")
+    monkeypatch.setenv("GITHUB_PAT", "fixture-publisher")
+    values = [plugin.VCSSTAR_URL, plugin.VCSSTAR_URL, sha, f"{sha} refs/heads/main"]
+    monkeypatch.setattr(plugin, "_run", Mock(side_effect=[
+        SimpleNamespace(stdout=v + "\n") for v in values
+    ]))
 
     environment = plugin._git_push_environment(tmp_path)
-
     assert "GITHUB_PAT" not in environment
-    assert "GIT_CONFIG_GLOBAL" not in environment
-    assert environment["GIT_CONFIG_KEY_0"] == "credential.helper"
-    assert environment["GIT_CONFIG_VALUE_0"] == ""
-    assert environment["REACTORCIDE_GIT_PASSWORD"] == token
-    askpass = Path(environment["GIT_ASKPASS"])
-    assert token not in askpass.read_text(encoding="utf-8")
+    result = subprocess.run(
+        ["git", "credential", "fill"], env=environment, cwd=tmp_path,
+        input=f"url={plugin.VCSSTAR_URL}\n\n", text=True, capture_output=True, check=True,
+    )
+    assert "password=fixture-writer" in result.stdout
 
 
 def test_git_push_environment_rejects_a_different_origin(
@@ -276,7 +270,7 @@ def test_git_push_environment_rejects_a_different_origin(
         ),
     )
 
-    with pytest.raises(RuntimeError, match="configured GitHub repository"):
+    with pytest.raises(RuntimeError, match="VCSStar origin"):
         plugin._git_push_environment(tmp_path)
 
 
@@ -349,7 +343,11 @@ def test_publish_updates_complete_draft(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(plugin, "_github_request", github_request)
 
+    wait = Mock()
+    monkeypatch.setattr(plugin, "_wait_for_github_ref", wait)
+    monkeypatch.setattr(plugin, "_source_sha", Mock(return_value="b" * 40))
     plugin.publish_release(tmp_path)
+    wait.assert_called_once_with(tmp_path, "refs/tags/v1.2.3", "b" * 40)
 
     method, path = github_request.call_args.args
     assert method == "PATCH"

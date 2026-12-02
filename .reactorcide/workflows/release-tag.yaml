@@ -11,4 +11,5 @@ jobs:
   tag:
     job_file: release-control.yaml
     environment:
+      VCSSTAR_GIT_TOKEN: "${secret:catalystcommunity/reactorcide/release:git}"
       REACTORCIDE_RELEASE_JOB: tag
