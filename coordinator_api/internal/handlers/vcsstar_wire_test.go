@@ -19,8 +19,9 @@ import (
 // wireVCSStar is a VCSStar CSIL-RPC server that answers with the VCSStar wire
 // form: pull request branches are full refs ("refs/heads/main").
 type wireVCSStar struct {
-	mu sync.Mutex
-	pr api.PullRequest
+	mu      sync.Mutex
+	pr      api.PullRequest
+	reviews []api.SetStatusRequest
 }
 
 func (f *wireVCSStar) set(pr api.PullRequest) {
@@ -58,9 +59,22 @@ func (f *wireVCSStar) serve(t *testing.T) *httptest.Server {
 			}
 			payload, err := api.EncodePrPage(page)
 			reply("PrPage", payload, err)
+		case "Repos/diff":
+			in, err := api.DecodeDiffRequest(req.Payload)
+			require.NoError(t, err)
+			require.Equal(t, f.pr.HeadSha, in.Head)
+			path := "README.md"
+			if in.Base == "merge-base" {
+				path = "crypto/keys.rs"
+			}
+			payload, err := api.EncodeDiffResponse(api.DiffResponse{Files: []api.FileDiff{{NewPath: &path}}})
+			reply("DiffResponse", payload, err)
 		case "Statuses/set":
 			in, err := api.DecodeSetStatusRequest(req.Payload)
 			require.NoError(t, err)
+			if in.Context == ReviewsStatusContext {
+				f.reviews = append(f.reviews, in)
+			}
 			payload, err := api.EncodeCommitStatus(api.CommitStatus{Sha: in.Sha, Context: in.Context, State: in.State,
 				BaseSha: in.BaseSha, Reporter: api.Identity{UserId: "reactorcide", Domain: "svc.vcsstar.test"}})
 			reply("CommitStatus", payload, err)
@@ -157,13 +171,43 @@ func TestVCSStarWireFormMatchesShortBranchFilters(t *testing.T) {
 	}
 }
 
+func (f *wireVCSStar) assertReview(t *testing.T, count int, head, base, state, summary string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	require.Len(t, f.reviews, count)
+	got := f.reviews[count-1]
+	assert.Equal(t, head, got.Sha)
+	require.NotNil(t, got.BaseSha)
+	assert.Equal(t, base, *got.BaseSha)
+	assert.Equal(t, state, got.State)
+	require.NotNil(t, got.Description)
+	assert.Contains(t, *got.Description, summary)
+}
+
+func requireCryptoReview(env *vcsstarTestEnv) {
+	reviews := []models.RequiredReview{{ID: "crypto", Paths: []string{"crypto/**"}, Accept: []string{"repository_write"}}}
+	env.store.ProjectTrust = &models.CITrustSettings{RequiredReviews: &reviews}
+	env.store.ActiveCIApprovals = []models.CIApproval{{PRNumber: 7, HeadSHA: vcsstarTestHead,
+		Kind: models.CIApprovalKindAccept, Action: models.CIApprovalActionApproved, Person: "vcsstar/reviewer",
+		Subjects: []string{"repository_write"}, Label: "crypto"}}
+}
+
 // A base push names the branch with the full ref, and VCSStar lists the open
 // pull request with a full base ref. The pull request is evaluated again,
 // with the short branch name.
 func TestVCSStarWireFormBaseMove(t *testing.T) {
 	env, fake := newWireVCSStarTestEnv(t)
 	newBase := "b000000000000000000000000000000000000002"
-	fake.set(wirePR(vcsstarTestHead, newBase))
+	requireCryptoReview(env)
+	fake.set(wirePR(vcsstarTestHead, vcsstarTestBase))
+	w := env.deliver(t, "pr_opened", "opened", "test-secret", wirePRBody(t, "pr_opened", 19, vcsstarTestHead))
+	require.Equal(t, http.StatusOK, w.Code)
+	fake.assertReview(t, 1, vcsstarTestHead, vcsstarTestBase, "success", "No required review applies")
+
+	moved := wirePR(vcsstarTestHead, newBase)
+	moved.MergeBaseSha = strPtr("merge-base")
+	fake.set(moved)
 	body := vcsstarBody(t, map[string]any{"lane": "acme/app", "seq": 20, "kind": "push",
 		"actor": map[string]any{"user_id": "m1", "domain": "example.com"},
 		"repo":  map[string]any{"org": "acme", "name": "app"}, "payload": map[string]any{"type": "push", "ref": "refs/heads/main",
@@ -172,14 +216,32 @@ func TestVCSStarWireFormBaseMove(t *testing.T) {
 		w := env.deliver(t, "push", delivery, "test-secret", body)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	}
-	require.Len(t, env.store.events, 2, "the push and one pull request, once")
-	assert.Len(t, env.store.CreateJobCalls, 2)
-	pr := env.store.events[1]
+	require.Len(t, env.store.events, 3, "the opening, the push, and one base move")
+	fake.assertReview(t, 2, vcsstarTestHead, newBase, "success", "1 required review accepted")
+	assert.Len(t, env.store.CreateJobCalls, 3)
+	pr := env.store.events[2]
 	assert.Equal(t, models.CIEventSourceBaseMoved, pr.Source)
 	assert.Equal(t, "main", pr.Branch)
 	assert.Equal(t, "feature", pr.Ref)
 	assert.Equal(t, newBase, pr.BaseSHA)
 	assert.Equal(t, vcsstarTestHead, pr.CommitSHA)
+}
+
+func TestVCSStarReviewsOnHeadMove(t *testing.T) {
+	env, fake := newWireVCSStarTestEnv(t)
+	requireCryptoReview(env)
+	pr := wirePR(vcsstarTestHead, vcsstarTestBase)
+	pr.MergeBaseSha = strPtr("merge-base")
+	fake.set(pr)
+	w := env.deliver(t, "pr_opened", "opened", "test-secret", wirePRBody(t, "pr_opened", 30, pr.HeadSha))
+	require.Equal(t, http.StatusOK, w.Code)
+	fake.assertReview(t, 1, pr.HeadSha, pr.BaseSha, "success", "1 required review accepted")
+
+	pr.HeadSha = "a000000000000000000000000000000000000002"
+	fake.set(pr)
+	w = env.deliver(t, "pr_head_moved", "moved", "test-secret", wirePRBody(t, "pr_head_moved", 31, pr.HeadSha))
+	require.Equal(t, http.StatusOK, w.Code)
+	fake.assertReview(t, 2, pr.HeadSha, pr.BaseSha, "pending", "crypto (0 of 1)")
 }
 
 // The same pull request from GitHub and from VCSStar gives the same branch

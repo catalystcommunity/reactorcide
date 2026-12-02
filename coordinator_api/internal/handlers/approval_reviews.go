@@ -52,7 +52,7 @@ func (h *WebhookHandler) evaluateHeadReviews(ctx context.Context, project *model
 		lister, ok := target.Client.(vcs.PRFileLister)
 		var listErr error
 		if ok {
-			changed, listErr = lister.ListPRFiles(ctx, target.Repo, pr.Number)
+			changed, listErr = lister.ListPRFiles(ctx, target.Repo, pr)
 		}
 		if !ok || listErr != nil {
 			changedKnown = false
@@ -170,8 +170,10 @@ func (h *WebhookHandler) publishReviewsStatus(ctx context.Context, project *mode
 	if !h.vcsStatusesAllowed(ctx, project) {
 		return
 	}
-	if err := target.Client.UpdateCommitStatus(ctx, target.Repo, vcs.StatusUpdate{SHA: reviews.HeadSHA, State: vcs.StatusState(reviews.State),
-		Description: reviews.Summary, Context: ReviewsStatusContext}); err != nil {
+	if err := target.Client.UpdateCommitStatus(ctx, target.Repo, vcs.StatusUpdate{
+		SHA: reviews.HeadSHA, BaseSHA: target.PR.BaseSHA, State: vcs.StatusState(reviews.State),
+		Description: reviews.Summary, Context: ReviewsStatusContext,
+	}); err != nil {
 		h.logger.WithError(err).WithFields(fields).Warn("Could not post the required reviews status")
 	}
 }

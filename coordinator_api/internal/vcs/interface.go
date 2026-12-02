@@ -107,7 +107,7 @@ type PullRequestReviewInfo struct {
 
 // PRFileLister lists the paths a pull request changes.
 type PRFileLister interface {
-	ListPRFiles(ctx context.Context, repo string, prNumber int) ([]string, error)
+	ListPRFiles(ctx context.Context, repo string, pr *PullRequestInfo) ([]string, error)
 }
 
 // PRCommitIdentityLister lists the provider accounts linked to the authors and
@@ -180,6 +180,9 @@ type PullRequestInfo struct {
 	HTMLURL     string
 	AuthorLogin string
 	AuthorEmail string
+
+	MergeBaseSHA string // common ancestor for the provider's pull request diff, when available
+
 	// AuthorAssociation is the provider relation of the author to the
 	// repository, for GitHub: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR,
 	// FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, or NONE.

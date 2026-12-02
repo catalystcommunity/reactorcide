@@ -33,7 +33,7 @@ func (c *resolvingVCSClient) ResolveActorSubjects(_ context.Context, _ string, l
 	return append([]string(nil), c.subjects[strings.ToLower(login)]...), nil
 }
 
-func (c *resolvingVCSClient) ListPRFiles(context.Context, string, int) ([]string, error) {
+func (c *resolvingVCSClient) ListPRFiles(context.Context, string, *vcs.PullRequestInfo) ([]string, error) {
 	return append([]string(nil), c.files...), nil
 }
 

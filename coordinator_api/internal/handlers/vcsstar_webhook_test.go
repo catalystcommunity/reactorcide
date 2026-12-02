@@ -269,7 +269,8 @@ func TestVCSStarBasePushEvaluatesOpenPullRequests(t *testing.T) {
 			Push:       &vcs.PushInfo{Ref: "refs/heads/main", Before: vcsstarTestBase, After: newBase}}, nil
 	}
 	env.client.openPRs = []*vcs.PullRequestInfo{{Number: 7, HeadSHA: vcsstarTestHead, HeadRef: "feature", BaseRef: "main",
-		BaseSHA: vcsstarTestBase, AuthorLogin: "contributor@example.com", State: "open"}}
+		BaseSHA: newBase, AuthorLogin: "contributor@example.com", State: "open"},
+		{Number: 8, HeadSHA: vcsstarTestHead, BaseRef: "main", BaseSHA: "later-base", State: "open"}}
 	body := vcsstarBody(t, map[string]any{"lane": "acme/app", "seq": 9, "kind": "push",
 		"repo": map[string]any{"org": "acme", "name": "app"}, "payload": map[string]any{"type": "push", "ref": "refs/heads/main",
 			"before": vcsstarTestBase, "after": newBase}})

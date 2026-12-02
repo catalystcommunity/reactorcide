@@ -616,14 +616,14 @@ func (c *GitHubClient) parsePullRequestReviewEvent(body []byte, event *WebhookEv
 // ListPRFiles lists the paths the pull request changes, including the old
 // path of a renamed file. GitHub lists at most 3000 files; a longer list fails,
 // so a caller can fail closed.
-func (c *GitHubClient) ListPRFiles(ctx context.Context, repo string, prNumber int) ([]string, error) {
+func (c *GitHubClient) ListPRFiles(ctx context.Context, repo string, pr *PullRequestInfo) ([]string, error) {
 	paths := []string{}
 	for page := 1; page <= 30; page++ {
 		var files []struct {
 			Filename         string `json:"filename"`
 			PreviousFilename string `json:"previous_filename"`
 		}
-		endpoint := fmt.Sprintf("%s/repos/%s/pulls/%d/files?per_page=100&page=%d", c.config.BaseURL, repo, prNumber, page)
+		endpoint := fmt.Sprintf("%s/repos/%s/pulls/%d/files?per_page=100&page=%d", c.config.BaseURL, repo, pr.Number, page)
 		status, err := c.getJSON(ctx, endpoint, &files)
 		if err != nil {
 			return nil, err
