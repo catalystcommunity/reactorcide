@@ -300,7 +300,7 @@ func (e *VCSStarEvent) ReplayKey(instance string) string {
 var vcsstarTriggerKinds = map[string]bool{
 	"push": true, "tag_create": true,
 	"pr_opened": true, "pr_reopened": true, "pr_head_moved": true, "pr_retargeted": true,
-	"pr_merged": true, "pr_closed": true,
+	"pr_ready_for_review": true, "pr_merged": true, "pr_closed": true,
 }
 
 // VCSStarKindTriggers reports whether a kind can start CI.
@@ -322,7 +322,7 @@ func GenericEventFromVCSStar(kind, ref string) EventType {
 		return EventTagCreated
 	case "pr_opened", "pr_reopened":
 		return EventPullRequestOpened
-	case "pr_head_moved", "pr_retargeted":
+	case "pr_head_moved", "pr_retargeted", "pr_ready_for_review":
 		return EventPullRequestUpdated
 	case "pr_merged":
 		return EventPullRequestMerged
@@ -520,7 +520,7 @@ func VCSStarBranchName(ref string) string {
 
 func (c *VCSStarClient) pullRequestInfo(ctx context.Context, repo string, pr *api.PullRequest) *PullRequestInfo {
 	info := &PullRequestInfo{
-		Number: int(pr.Number), Title: pr.Title, State: pr.State,
+		Number: int(pr.Number), Title: pr.Title, State: pr.State, Draft: pr.Draft != nil && *pr.Draft,
 		HeadSHA: pr.HeadSha, HeadRef: VCSStarBranchName(pr.Head.Ref), BaseSHA: pr.BaseSha, BaseRef: VCSStarBranchName(pr.BaseRef),
 		AuthorLogin: vcsstarLogin(pr.Author),
 		HTMLURL:     fmt.Sprintf("%s/%s/pulls/%d", c.baseURL, repo, pr.Number),

@@ -172,6 +172,10 @@ func TestGenericEventFromVCSStar(t *testing.T) {
 	assert.Equal(t, EventUnknown, GenericEventFromVCSStar("status_set", ""))
 	assert.False(t, VCSStarKindTriggers("status_set"))
 	assert.False(t, VCSStarKindTriggers("pr_comment"))
+	for _, kind := range []string{"pr_converted_to_draft", "pr_labeled", "pr_unlabeled", "pr_assigned", "pr_unassigned", "pr_review_requested", "pr_review_request_removed"} {
+		assert.False(t, VCSStarKindTriggers(kind), kind)
+		assert.Equal(t, EventUnknown, GenericEventFromVCSStar(kind, ""), kind)
+	}
 }
 
 func TestVCSStarActorLogin(t *testing.T) {
@@ -209,6 +213,7 @@ func TestResolveVCSStarPullRequestEvent(t *testing.T) {
 	event, err := client.ResolveEvent(context.Background(), ev, VCSStarResolveOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, event.PullRequest)
+	assert.False(t, event.PullRequest.Draft, "older servers omit the draft field")
 	assert.Equal(t, VCSStar, event.Provider)
 	assert.Equal(t, EventPullRequestOpened, event.GenericEvent)
 	assert.Equal(t, "acme/app", event.Repository.FullName)

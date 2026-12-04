@@ -304,8 +304,10 @@ REST API (`dynamic_jobs` on `PUT /api/v1/organizations/NAME` and `PUT
 
 ## Draft Pull Requests
 
-Reactorcide reads the `draft` flag of a GitHub pull request and the `draft`
-(or `work_in_progress`) flag of a GitLab merge request. The `draft_prs`
+Reactorcide reads the `draft` flag of a GitHub or VcsStar pull request.
+If the VcsStar server omits this field, Reactorcide treats the pull request
+as ready. Reactorcide also reads the `draft` or `work_in_progress` flag
+of a GitLab merge request. The `draft_prs`
 setting tells what a draft does:
 
 | Level | Values | Default |
@@ -328,10 +330,10 @@ satisfy a branch protection rule for a head that ran nothing. A draft cannot
 merge, and the `ready_for_review` event posts a new status for the same head
 that replaces the pending status.
 
-The GitHub action `ready_for_review` is a `pull_request_updated` event with
-`draft=false`. Thus each workflow that runs on `pull_request_updated` runs
-when the draft becomes ready. No workflow file needs a new event name. The
-action `converted_to_draft` starts nothing. A re-evaluation after
+The GitHub action `ready_for_review` and the VcsStar event
+`pr_ready_for_review` both map to `pull_request_updated` when a draft
+becomes ready. Thus each workflow that runs on `pull_request_updated` runs
+when the draft becomes ready. No workflow file needs a new event name. Converting a ready pull request to a draft starts no workflow on either provider. A re-evaluation after
 `approve-ci` or `override-ci`, and a rerun, always run, also for a draft.
 
 Set the value with `reactorcide orgs update ORG --draft-prs skip`,

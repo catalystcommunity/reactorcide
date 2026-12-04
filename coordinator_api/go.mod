@@ -16,7 +16,7 @@ require (
 	github.com/catalystcommunity/csilgen/transports/go v0.0.0-20260926220402-baec1dad191c
 	github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261125235542-0996efcfa718
 	github.com/catalystcommunity/reactorcide/coredb v0.0.0-00010101000000-000000000000
-	github.com/catalystcommunity/vcsstar/clients/go v0.2.5
+	github.com/catalystcommunity/vcsstar/clients/go v0.2.16
 	github.com/docker/docker v28.5.1+incompatible
 	github.com/gammazero/workerpool v1.1.3
 	github.com/go-jose/go-jose/v4 v4.1.7

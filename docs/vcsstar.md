@@ -124,7 +124,7 @@ step 3. The `hooks:manage` scope is necessary. Send at least these kinds:
 vcsstar api Hooks create-endpoint --set org=example --set repo=app --set kind=https \
   --set url=https://reactorcide.example.com/api/v1/webhooks/vcsstar/<project-id> \
   --set content_type=json \
-  --set 'event_filter=["push","tag_create","pr_opened","pr_reopened","pr_head_moved","pr_retargeted","pr_merged","pr_closed","pr_comment","pr_review"]' \
+  --set 'event_filter=["push","tag_create","pr_opened","pr_reopened","pr_head_moved","pr_retargeted","pr_ready_for_review","pr_merged","pr_closed","pr_comment","pr_review"]' \
   --set "secret=$(reactorcide secrets get webhooks/example/app vcsstar_secret)"
 ```
 
@@ -155,6 +155,7 @@ Set the branch protection of the default branch:
 | VCSStar kind | Reactorcide event | Notes |
 | --- | --- | --- |
 | `pr_opened`, `pr_reopened` | `pull_request_opened` | |
+| `pr_ready_for_review` | `pull_request_updated` | CI can run on the same head after a skipped draft. |
 | `pr_head_moved` | `pull_request_updated` | |
 | `pr_retargeted` | `pull_request_updated` | The base changed, so the old result is not valid. |
 | `pr_merged` | `pull_request_merged` | The merged commit comes from `PullRequests get`. A merge without a merged commit is refused, and VCSStar retries it. |
@@ -164,6 +165,8 @@ Set the branch protection of the default branch:
 | `pr_comment` | A `/reactorcide` command | The comment is read with `PullRequests list-comments`. |
 | `pr_review` | An accept or a revoke | The review is read with `PullRequests list-reviews`. |
 | `status_set` and every other kind | Nothing | |
+
+If an existing webhook filters event kinds, add `pr_ready_for_review` to its filter. Keep its other subscribed kinds.
 
 The project filters (`target_branches`, `allowed_event_types`) apply as for
 GitHub.
@@ -290,7 +293,6 @@ same actor for Reactorcide.
   subject, and a rule that needs it fails closed. Name the identity in the
   policy until VCSStar adds the operation
   (`vscstar/request-repository-role-lookup.md`).
-- VCSStar has no draft pull requests, so `draft_prs` does not apply.
 - Inbound GitHub status sync on VCSStar can replace a status of the service
   account with an older echo (`vscstar/request-status-sync-keeps-trusted-reporter.md`).
   Until that is fixed, a late echo can make a required check untrusted until

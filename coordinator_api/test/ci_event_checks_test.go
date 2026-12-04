@@ -38,6 +38,50 @@ func (c *countingStatusClient) snapshot() []vcs.StatusUpdate {
 	return append([]vcs.StatusUpdate(nil), c.updates...)
 }
 
+// The ready event owns the same head as the skipped draft. Its successful
+// workflow must replace the draft's pending check.
+func TestCIEventChecks_VcsStarDraftBecomesReady(t *testing.T) {
+	ctx := context.Background()
+	owner := createTestUser(t)
+	project := createTestProject(t, owner.UserID, "https://example.invalid/"+uniqueName("repo"), false)
+	cleanupProjectEvents(t, project.ProjectID)
+	events := ciEventStore(t)
+	record := func(kind vcs.EventType, draft bool) *models.CIEvent {
+		event := newTestCIEvent(project, uniqueName("delivery"), uniqueName("semantic"))
+		event.Provider, event.EventType = string(vcs.VCSStar), string(kind)
+		event.BaseSHA = "base123"
+		event.Summary.Draft = draft
+		if draft {
+			event.Summary.SkipReasons = []models.DecisionReason{{Kind: models.SkipReasonDraft, Detail: "draft pull request"}}
+		}
+		saved, _, err := events.RecordCIEvent(ctx, event)
+		require.NoError(t, err)
+		return saved
+	}
+	client := &countingStatusClient{}
+	updater := vcs.NewJobStatusUpdater()
+	updater.SetStore(store.AppStore)
+	updater.AddVCSClient(vcs.VCSStar, client)
+	draft := record(vcs.EventPullRequestOpened, true)
+	require.NoError(t, events.SetCIEventStatus(ctx, draft.EventID, models.CIEventStatusSkipped))
+	require.NoError(t, updater.PublishEventChecks(ctx, draft.EventID))
+	ready := record(vcs.EventPullRequestUpdated, false)
+	require.NoError(t, events.SetCIEventStatus(ctx, ready.EventID, models.CIEventStatusEvaluated))
+	wf := &models.WorkflowInstance{UserID: owner.UserID, OrgID: project.OrgID, ProjectID: &project.ProjectID,
+		Name: "build", Status: "success", QueueName: "reactorcide-jobs", EventID: &ready.EventID}
+	require.NoError(t, postgres_store.PostgresStore.CreateWorkflowInstance(ctx, wf))
+	require.NoError(t, updater.PublishEventChecks(ctx, ready.EventID))
+	posts := client.snapshot()
+	require.Len(t, posts, 2)
+	require.Equal(t, "Reactorcide Checks", posts[0].Context)
+	require.Equal(t, vcs.StatusPending, posts[0].State)
+	require.Equal(t, "Skipped: draft pull request", posts[0].Description)
+	require.Equal(t, posts[0].Context, posts[1].Context)
+	require.Equal(t, draft.CommitSHA, posts[0].SHA)
+	require.Equal(t, posts[0].SHA, posts[1].SHA)
+	require.Equal(t, vcs.StatusSuccess, posts[1].State)
+}
+
 func TestCIEventChecks_ConcurrentReplicasPublishOncePerState(t *testing.T) {
 	ctx := context.Background()
 	events := ciEventStore(t)
