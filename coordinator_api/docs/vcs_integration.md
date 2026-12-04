@@ -21,6 +21,7 @@ Registered webhook routes are:
 POST /api/v1/webhooks/github
 POST /api/v1/webhooks/github-app
 POST /api/v1/webhooks/gitlab
+POST /api/v1/webhooks/vcsstar/<project_id>
 ```
 
 `/api/v1/webhooks/github-app` is the one route for all GitHub Apps. The App
@@ -44,6 +45,19 @@ Provider adapters map payloads to:
 
 Unknown events return success and do not create work. All current GitLab push
 and merge-request events have this result because normalization is incomplete.
+
+### Draft pull requests
+
+For VcsStar, the coordinator reads the optional `draft` field from
+`PullRequests/get`. If the field is absent, the coordinator treats the pull
+request as ready. GitHub supplies the draft flag in the webhook. Both providers
+use the effective project setting for draft pull requests.
+
+A VcsStar `pr_ready_for_review` event has action `ready_for_review` and event
+type `pull_request_updated`. The new evaluation can replace the pending
+draft check on the same commit. The `pr_converted_to_draft`, label,
+assignment, and review-request events start no CI.
+See [Draft Pull Requests](../../docs/events-and-schedules.md#draft-pull-requests).
 
 ## Client Interface
 

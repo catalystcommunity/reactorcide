@@ -189,11 +189,37 @@ func TestDefaultsProfileReadErrorFailsClosed(t *testing.T) {
 	assert.False(t, hasPolicy)
 }
 
-func draftEvent(action string, generic vcs.EventType, draft bool) *vcs.WebhookEvent {
-	event := prWebhookEvent()
-	event.GenericEvent = generic
-	event.PullRequest.Action = action
-	event.PullRequest.Draft = draft
+// parseDraftTestEvent reads the flag from each provider's normal source.
+func parseDraftTestEvent(t *testing.T, provider vcs.Provider, draft bool, action string) *vcs.WebhookEvent {
+	t.Helper()
+	if provider == vcs.GitHub {
+		body := makePRWebhookBody("acme/app", "https://github.com/acme/app.git", vcsstarTestHead, "feature", "main", 7)
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal(body, &payload))
+		payload["action"] = action
+		payload["pull_request"].(map[string]any)["draft"] = draft
+		body, err := json.Marshal(payload)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(body))
+		req.Header.Set("X-GitHub-Event", "pull_request")
+		client, err := vcs.NewGitHubClient(vcs.Config{Provider: vcs.GitHub})
+		require.NoError(t, err)
+		event, err := client.ParseWebhook(req)
+		require.NoError(t, err)
+		return event
+	}
+	pr := wirePR(vcsstarTestHead, vcsstarTestBase)
+	pr.Draft = &draft
+	server := (&wireVCSStar{pr: pr}).serve(t)
+	t.Cleanup(server.Close)
+	client, err := vcs.NewVCSStarClient(vcs.Config{BaseURL: server.URL, AllowInsecureTransport: true})
+	require.NoError(t, err)
+	kind := "pr_" + action
+	signed, err := vcs.ParseVCSStarEvent(wirePRBody(t, kind, 1, pr.HeadSha))
+	require.NoError(t, err)
+	event, err := client.ResolveEvent(context.Background(), signed, vcs.VCSStarResolveOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, event)
 	return event
 }
 
@@ -209,48 +235,66 @@ func TestDraftPRs_Modes(t *testing.T) {
 	}{
 		{"run mode runs a draft", models.DraftPRsRun, models.ShedState{}, true, true, ""},
 		{"skip mode skips a draft", models.DraftPRsSkip, models.ShedState{}, true, false, models.SkipReasonDraft},
+		{"inherit uses the organization skip setting", models.DraftPRsInherit, models.ShedState{}, true, false, models.SkipReasonDraft},
 		{"skip mode runs a ready pull request", models.DraftPRsSkip, models.ShedState{}, false, true, ""},
 		{"skip_when_shedding runs at normal", models.DraftPRsSkipWhenShedding, models.ShedState{}, true, true, ""},
 		{"skip_when_shedding skips when degraded", models.DraftPRsSkipWhenShedding, degraded, true, false, models.SkipReasonShed},
 		{"run mode runs when degraded", models.DraftPRsRun, degraded, true, true, ""},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			st := newWP9Store(models.DefaultsProfileLegacy)
-			st.draftPRs = tc.draftPRs
-			if tc.shed.Level != "" {
-				st.shed = tc.shed
-			}
-			handler := newEventWebhookHandler(t, st.eventWebhookStore, draftEvent("opened", vcs.EventPullRequestOpened, tc.draft))
-			handler.store = st
-			deliverWebhook(t, handler, "pull_request", "delivery-"+tc.name, makePRWebhookBody("test-org/test-repo", "https://github.com/test-org/test-repo.git", "abc123", "feature", "main", 42))
-			require.Len(t, st.events, 1)
-			eventID := st.events[0].EventID
-			if tc.wantRun {
-				assert.Len(t, st.CreateJobCalls, 1)
-				assert.Empty(t, st.statuses[eventID])
-				return
-			}
-			assert.Empty(t, st.CreateJobCalls, "a skipped draft creates no eval job")
-			assert.Equal(t, models.CIEventStatusSkipped, st.statuses[eventID])
-			reasons := st.summaries[eventID].SkipReasons
-			require.Len(t, reasons, 1)
-			assert.Equal(t, tc.wantKind, reasons[0].Kind)
-			assert.Contains(t, reasons[0].Detail, "draft pull request")
-			assert.True(t, st.summaries[eventID].Draft)
-		})
+	for _, provider := range []vcs.Provider{vcs.GitHub, vcs.VCSStar} {
+		for _, tc := range cases {
+			t.Run(string(provider)+"/"+tc.name, func(t *testing.T) {
+				st := newWP9Store(models.DefaultsProfileLegacy)
+				st.draftPRs = models.EffectiveDraftPRs(tc.draftPRs, models.DraftPRsSkip)
+				if tc.shed.Level != "" {
+					st.shed = tc.shed
+				}
+				event := parseDraftTestEvent(t, provider, tc.draft, "opened")
+				handler := NewWebhookHandler(st, corndogs.NewMockClient())
+				require.NoError(t, handler.processPullRequestEvent(event, &MockVCSClient{}, webhookTestProject()))
+				require.Len(t, st.events, 1)
+				eventID := st.events[0].EventID
+				if tc.wantRun {
+					assert.Len(t, st.CreateJobCalls, 1)
+					assert.Empty(t, st.statuses[eventID])
+					return
+				}
+				assert.Empty(t, st.CreateJobCalls, "a skipped draft creates no eval job")
+				assert.Equal(t, models.CIEventStatusSkipped, st.statuses[eventID])
+				reasons := st.summaries[eventID].SkipReasons
+				require.Len(t, reasons, 1)
+				assert.Equal(t, tc.wantKind, reasons[0].Kind)
+				assert.Contains(t, reasons[0].Detail, "draft pull request")
+				assert.True(t, st.summaries[eventID].Draft)
+			})
+		}
 	}
 }
 
 // ready_for_review is a pull_request_updated event with draft=false, so it
 // runs the work that the draft skipped.
 func TestDraftPRs_ReadyForReviewRuns(t *testing.T) {
-	st := newWP9Store(models.DefaultsProfileLegacy)
-	st.draftPRs = models.DraftPRsSkip
-	handler := newEventWebhookHandler(t, st.eventWebhookStore, draftEvent("ready_for_review", vcs.EventPullRequestUpdated, false))
-	handler.store = st
-	deliverWebhook(t, handler, "pull_request", "delivery-ready", makePRWebhookBody("test-org/test-repo", "https://github.com/test-org/test-repo.git", "abc123", "feature", "main", 42))
-	assert.Len(t, st.CreateJobCalls, 1)
+	for _, provider := range []vcs.Provider{vcs.GitHub, vcs.VCSStar} {
+		t.Run(string(provider), func(t *testing.T) {
+			st := newWP9Store(models.DefaultsProfileLegacy)
+			st.draftPRs = models.DraftPRsSkip
+			handler := NewWebhookHandler(st, corndogs.NewMockClient())
+			project := webhookTestProject()
+			client := &MockVCSClient{}
+			opened := parseDraftTestEvent(t, provider, true, "opened")
+			require.NoError(t, handler.processPullRequestEvent(opened, client, project))
+			require.Len(t, st.events, 1)
+			require.Equal(t, models.CIEventStatusSkipped, st.events[0].Status)
+			require.Empty(t, st.CreateJobCalls)
+			ready := parseDraftTestEvent(t, provider, false, "ready_for_review")
+			require.Equal(t, vcs.EventPullRequestUpdated, ready.GenericEvent)
+			require.Equal(t, "ready_for_review", ready.PullRequest.Action)
+			require.NoError(t, handler.processPullRequestEvent(ready, client, project))
+			require.Len(t, st.events, 2)
+			require.Equal(t, st.events[0].CommitSHA, st.events[1].CommitSHA)
+			require.Len(t, st.CreateJobCalls, 1)
+		})
+	}
 }
 
 func TestShedDegraded_LowersPullRequestPriority(t *testing.T) {

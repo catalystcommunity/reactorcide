@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -242,7 +243,7 @@ func TestGitHubDeliveryIgnoredWhileVCSStarIsTheEventSource(t *testing.T) {
 	w := httptest.NewRecorder()
 	env.handler.HandleGitHubWebhook(w, req)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), "come from VCSStar")
+	assert.Contains(t, strings.ToLower(w.Body.String()), "come from vcsstar")
 	assert.Empty(t, env.store.CreateJobCalls)
 
 	// Without the binding the GitHub delivery runs as before.
