@@ -62,11 +62,38 @@ SELECT * FROM newest ORDER BY created_at ASC, workflow_id ASC`,
 
 func (ps PostgresDbStore) SaveCIEventChecks(ctx context.Context, eventID string, checks models.CIEventChecks) error {
 	return ps.updateCIEvent(ctx, eventID, map[string]interface{}{
-		"checks_state":        checks.State,
-		"checks_description":  checks.Description,
-		"checks_target_url":   checks.TargetURL,
-		"checks_published_at": time.Now().UTC(),
+		"checks_pending_since": nil,
+		"checks_next_retry_at": nil,
+		"checks_retries":       0,
+		"checks_publish_error": "",
+		"checks_state":         checks.State,
+		"checks_description":   checks.Description,
+		"checks_target_url":    checks.TargetURL,
+		"checks_published_at":  time.Now().UTC(),
 	})
+}
+
+func (ps PostgresDbStore) SaveChecksPublishFailure(ctx context.Context, eventID string, since time.Time, retries int, next *time.Time, reason string) error {
+	return ps.updateCIEvent(ctx, eventID, map[string]interface{}{
+		"checks_pending_since": since,
+		"checks_next_retry_at": next,
+		"checks_retries":       retries,
+		"checks_publish_error": reason,
+	})
+}
+
+func (ps PostgresDbStore) DueChecksPublishRetries(ctx context.Context, now time.Time, limit int) ([]string, error) {
+	var ids []string
+	err := ps.getDB(ctx).Model(&models.CIEvent{}).
+		Where("checks_pending_since IS NOT NULL AND checks_next_retry_at <= ?", now).
+		Order("checks_next_retry_at, event_id").Limit(limit).Pluck("event_id", &ids).Error
+	return ids, err
+}
+
+func (ps PostgresDbStore) CountUnpostedChecks(ctx context.Context) (int64, error) {
+	var count int64
+	err := ps.getDB(ctx).Model(&models.CIEvent{}).Where("checks_pending_since IS NOT NULL").Count(&count).Error
+	return count, err
 }
 
 func (ps PostgresDbStore) SetCIEventPolicyViolationCount(ctx context.Context, eventID string, count int) error {

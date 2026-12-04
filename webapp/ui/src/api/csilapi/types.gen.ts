@@ -2317,6 +2317,10 @@ export interface CIEventDetail {
   deliveryId?: string;
   checksState?: string;
   checksDescription?: string;
+  checksPendingSince?: string;
+  checksNextRetryAt?: string;
+  checksRetries?: number;
+  checksPublishError?: string;
   checksPublishedAt?: string;
   actorPrincipal?: ActorSummary;
   refClasses?: string[];

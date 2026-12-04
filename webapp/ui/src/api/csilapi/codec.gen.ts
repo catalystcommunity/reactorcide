@@ -8437,12 +8437,16 @@ export function toCIEventDetailCborValue(v: CIEventDetail): CborValue {
   if (v.refClasses !== undefined) csilMap.set("ref_classes", v.refClasses);
   if (v.scheduleId !== undefined) csilMap.set("schedule_id", v.scheduleId);
   if (v.checksState !== undefined) csilMap.set("checks_state", v.checksState);
+  if (v.checksRetries !== undefined) csilMap.set("checks_retries", v.checksRetries);
   if (v.actorPrincipal !== undefined) csilMap.set("actor_principal", toActorSummaryCborValue(v.actorPrincipal));
   if (v.refClassFacts !== undefined) csilMap.set("ref_class_facts", toRefClassFactsCborValue(v.refClassFacts));
   if (v.refClassReasons !== undefined) csilMap.set("ref_class_reasons", v.refClassReasons.map((csilE): CborValue => toRefClassReasonCborValue(csilE)));
   if (v.checksDescription !== undefined) csilMap.set("checks_description", v.checksDescription);
   csilMap.set("changed_files_count", v.changedFilesCount);
   if (v.checksPublishedAt !== undefined) csilMap.set("checks_published_at", v.checksPublishedAt);
+  if (v.checksNextRetryAt !== undefined) csilMap.set("checks_next_retry_at", v.checksNextRetryAt);
+  if (v.checksPendingSince !== undefined) csilMap.set("checks_pending_since", v.checksPendingSince);
+  if (v.checksPublishError !== undefined) csilMap.set("checks_publish_error", v.checksPublishError);
   csilMap.set("changed_files_preview", v.changedFilesPreview);
   if (v.duplicateOfEventId !== undefined) csilMap.set("duplicate_of_event_id", v.duplicateOfEventId);
   return csilMap;
@@ -8474,6 +8478,10 @@ export function fromCIEventDetailCborValue(value: CborValue): CIEventDetail {
     deliveryId: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "delivery_id")),
     checksState: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "checks_state")),
     checksDescription: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "checks_description")),
+    checksPendingSince: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "checks_pending_since")),
+    checksNextRetryAt: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "checks_next_retry_at")),
+    checksRetries: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asNumber(csilV))(mapGet(value, "checks_retries")),
+    checksPublishError: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "checks_publish_error")),
     checksPublishedAt: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asString(csilV))(mapGet(value, "checks_published_at")),
     actorPrincipal: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : fromActorSummaryCborValue(csilV))(mapGet(value, "actor_principal")),
     refClasses: ((csilV: CborValue | undefined) => csilV === undefined ? undefined : asArray(csilV).map((csilE) => asString(csilE)))(mapGet(value, "ref_classes")),

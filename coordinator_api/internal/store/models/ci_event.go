@@ -105,6 +105,10 @@ type CIEvent struct {
 	ChecksState          string     `gorm:"type:text;not null;default:''" json:"checks_state,omitempty"`
 	ChecksDescription    string     `gorm:"type:text;not null;default:''" json:"checks_description,omitempty"`
 	ChecksTargetURL      string     `gorm:"type:text;not null;default:''" json:"checks_target_url,omitempty"`
+	ChecksPendingSince   *time.Time `json:"checks_pending_since,omitempty"`
+	ChecksNextRetryAt    *time.Time `json:"checks_next_retry_at,omitempty"`
+	ChecksRetries        int        `json:"checks_retries,omitempty"`
+	ChecksPublishError   string     `json:"checks_publish_error,omitempty"`
 	ChecksPublishedAt    *time.Time `json:"checks_published_at,omitempty"`
 	PolicyViolationCount int        `gorm:"not null;default:0" json:"policy_violation_count"`
 

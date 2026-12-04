@@ -1237,6 +1237,13 @@ func createAppMux() *http.ServeMux {
 	}
 	mux.Handle(uiapi.RpcPath, uiapi.NewHandlerWithWorker(uiAuthImpl, uiUiImpl, workerImpl))
 
+	if leases, ok := store.AppStore.(store.LeaseStore); ok && config.VCSEnabled {
+		if _, ok := store.AppStore.(store.CIEventChecksRetryStore); ok {
+			checksRetryOnce.Do(func() {
+				go lease.NewManager(leases).Run(context.Background(), "event-checks-retry", vcsManager.GetStatusUpdater().RunChecksRetries)
+			})
+		}
+	}
 	return mux
 }
 
@@ -1269,6 +1276,7 @@ func startSchedulerOnce(appStore store.Store, firer schedule.Firer) {
 	})
 }
 
+var checksRetryOnce sync.Once
 var requiredSetRepublishOnce sync.Once
 
 // startRequiredSetRepublishOnce runs the required set republish pass on the

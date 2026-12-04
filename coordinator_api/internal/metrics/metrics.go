@@ -9,6 +9,17 @@ import (
 )
 
 var (
+	EventChecksPosts = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "reactorcide_event_checks_posts_total",
+			Help: "Aggregate check posts by outcome.",
+		}, []string{"outcome"},
+	)
+	UnpostedEventChecks = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "reactorcide_event_checks_unposted",
+		Help: "Events with an unposted aggregate, including stopped retries. Sampled by the lease holder.",
+	})
+
 	// Job metrics
 	JobsSubmitted = promauto.NewCounterVec(
 		prometheus.CounterOpts{

@@ -22238,7 +22238,7 @@ func csilEncCIEventDetail(csilV CIEventDetail, csilDepth int) (cborValue, error)
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 28)
+	csilEntries := make(cborMap, 0, 32)
 	if csilV.Ref != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("ref"), cborText((*csilV.Ref))})
 	}
@@ -22283,6 +22283,9 @@ func csilEncCIEventDetail(csilV CIEventDetail, csilDepth int) (cborValue, error)
 	if csilV.ChecksState != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("checks_state"), cborText((*csilV.ChecksState))})
 	}
+	if csilV.ChecksRetries != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("checks_retries"), cborUint((*csilV.ChecksRetries))})
+	}
 	if csilV.ActorPrincipal != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("actor_principal"), csilE.val(csilEncActorSummary((*csilV.ActorPrincipal), csilDepth+1))})
 	}
@@ -22298,6 +22301,15 @@ func csilEncCIEventDetail(csilV CIEventDetail, csilDepth int) (cborValue, error)
 	csilEntries = append(csilEntries, cborEntry{cborText("changed_files_count"), cborInt(csilV.ChangedFilesCount)})
 	if csilV.ChecksPublishedAt != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("checks_published_at"), cborText((*csilV.ChecksPublishedAt))})
+	}
+	if csilV.ChecksNextRetryAt != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("checks_next_retry_at"), cborText((*csilV.ChecksNextRetryAt))})
+	}
+	if csilV.ChecksPendingSince != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("checks_pending_since"), cborText((*csilV.ChecksPendingSince))})
+	}
+	if csilV.ChecksPublishError != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("checks_publish_error"), cborText((*csilV.ChecksPublishError))})
 	}
 	csilEntries = append(csilEntries, cborEntry{cborText("changed_files_preview"), csilE.val(cborEncArray(csilV.ChangedFilesPreview, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
 	if csilV.DuplicateOfEventId != nil {
@@ -22509,6 +22521,34 @@ func csilDecCIEventDetail(csilRoot cborValue) (CIEventDetail, error) {
 			return csilOut, csilErr
 		}
 		csilOut.ChecksDescription = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "checks_pending_since"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ChecksPendingSince = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "checks_next_retry_at"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ChecksNextRetryAt = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "checks_retries"); csilOk {
+		csilVal, csilErr := (cborAsU64)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ChecksRetries = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "checks_publish_error"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ChecksPublishError = &csilVal
 	}
 	if csilField, csilOk := cborMapGet(csilRoot, "checks_published_at"); csilOk {
 		csilVal, csilErr := (cborAsText)(csilField)

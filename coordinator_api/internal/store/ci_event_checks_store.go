@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store/models"
 )
@@ -23,6 +24,14 @@ type CIEventChecksStore interface {
 	// SetCIEventPolicyViolationCount records how many changed CI files the
 	// coordinator policy refused for the event.
 	SetCIEventPolicyViolationCount(ctx context.Context, eventID string, count int) error
+}
+
+// CIEventChecksRetryStore tracks unpublished checks independently of the last
+// successful post. Update the record only under the event checks lock.
+type CIEventChecksRetryStore interface {
+	SaveChecksPublishFailure(ctx context.Context, eventID string, since time.Time, retries int, next *time.Time, reason string) error
+	DueChecksPublishRetries(ctx context.Context, now time.Time, limit int) ([]string, error)
+	CountUnpostedChecks(ctx context.Context) (int64, error)
 }
 
 // CIEventSupersedeStore finds the newest event of a commit. Only that event
