@@ -372,9 +372,9 @@ func TestImageSetTransientFailureKeepsGateClosed(t *testing.T) {
 	seeder.setFail(dgB, errors.New("dial tcp: i/o timeout"))
 	m := newImageSetManager(Config{}, seeder)
 	m.retryMin, m.retryMax = 10*time.Millisecond, 20*time.Millisecond
-	startManager(t, m)
 
 	m.offer(imageSet(1, entry(dgA, "container"), entry(dgB, "container"), entry(dgC, "container")))
+	startManager(t, m)
 	require.Eventually(t, reportIs(m, 1, imageStateFailed), 2*time.Second, 5*time.Millisecond)
 	require.Eventually(t, func() bool { _, _, _, n := seeder.snapshot(); return n >= 3 }, 2*time.Second, 5*time.Millisecond, "the worker tries again")
 	require.False(t, m.gateOpen())
