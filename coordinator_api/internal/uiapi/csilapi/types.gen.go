@@ -2320,6 +2320,10 @@ type CIEventDetail struct {
 	DeliveryId          *string          `json:"delivery_id,omitempty" yaml:"delivery_id,omitempty"`
 	ChecksState         *string          `json:"checks_state,omitempty" yaml:"checks_state,omitempty"`
 	ChecksDescription   *string          `json:"checks_description,omitempty" yaml:"checks_description,omitempty"`
+	ChecksPendingSince  *string          `json:"checks_pending_since,omitempty" yaml:"checks_pending_since,omitempty"`
+	ChecksNextRetryAt   *string          `json:"checks_next_retry_at,omitempty" yaml:"checks_next_retry_at,omitempty"`
+	ChecksRetries       *uint64          `json:"checks_retries,omitempty" yaml:"checks_retries,omitempty"`
+	ChecksPublishError  *string          `json:"checks_publish_error,omitempty" yaml:"checks_publish_error,omitempty"`
 	ChecksPublishedAt   *string          `json:"checks_published_at,omitempty" yaml:"checks_published_at,omitempty"`
 	ActorPrincipal      *ActorSummary    `json:"actor_principal,omitempty" yaml:"actor_principal,omitempty"`
 	RefClasses          []string         `json:"ref_classes,omitempty" yaml:"ref_classes,omitempty"`

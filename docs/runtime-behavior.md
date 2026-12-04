@@ -471,3 +471,25 @@ After you change the scope, a run approver can post `/reactorcide rerun`
 on an open pull request. The coordinator evaluates the current head and
 base. The aggregate uses the current push scope. The event history keeps
 the original push and its policy decision.
+
+## Retry an aggregate check post
+
+The coordinator records a failed post of `Reactorcide Checks` on the CI
+event. One coordinator replica retries due events. It reads the current
+workflows and policy decisions before each post. The first retry is due
+after 15 seconds. Each subsequent delay doubles to a maximum of 10 minutes.
+
+Set `REACTORCIDE_EVENT_CHECKS_MAX_RETRIES` on the coordinator to change
+the number of automatic retries after the initial post. The default is 8.
+Use 0 to turn off automatic retries. Retries also stop when the event is
+seven days old or another event owns the status.
+
+Open the event detail page to see the last published status, the unposted
+error, and the next retry time. A successful post clears the error. A
+stopped retry keeps the error. The `get-event` API returns these fields
+with the `checks_` prefix.
+
+Count posts with `reactorcide_event_checks_posts_total` by `outcome`
+(`success` or `failure`). The lease holder samples
+`reactorcide_event_checks_unposted` from the database. This count includes
+events for which retries stopped.

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/config"
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/metrics"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/requiredset"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store/models"
@@ -296,6 +298,10 @@ func (u *JobStatusUpdater) SupportsEventChecks() bool {
 // one. Call it after anything that can change the aggregate: eval start and
 // finish, a root workflow status change, a policy refusal, a cancel.
 func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID string) error {
+	return u.publishEventChecks(ctx, eventID, false)
+}
+
+func (u *JobStatusUpdater) publishEventChecks(ctx context.Context, eventID string, retry bool) error {
 	checksStore, events, ok := u.eventChecksStores()
 	if !ok || eventID == "" {
 		return nil
@@ -303,7 +309,7 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 	// One commit has one "Reactorcide Checks" status. When a newer event of
 	// the same commit exists (a re-evaluation or a rerun), it owns the status.
 	// It can carry this event's workflows, so it is recomputed instead.
-	if newest, ok := u.store.(store.CIEventSupersedeStore); ok {
+	if newest, ok := u.store.(store.CIEventSupersedeStore); ok && !retry {
 		newestID, err := newest.NewestCIEventForCommit(ctx, eventID)
 		if err != nil {
 			return err
@@ -313,12 +319,17 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 		}
 		eventID = newestID
 	}
-	return checksStore.WithCIEventChecksLock(ctx, eventID, func(ctx context.Context) error {
+	var postErr error
+	err := checksStore.WithCIEventChecksLock(ctx, eventID, func(ctx context.Context) error {
 		event, err := events.GetCIEvent(ctx, eventID)
 		if err != nil {
 			return fmt.Errorf("loading CI event: %w", err)
 		}
 		if event.Status == models.CIEventStatusDuplicate || event.Provider == "" || event.Repo == "" || event.CommitSHA == "" {
+			return nil
+		}
+		if retry && (event.ChecksNextRetryAt == nil || time.Now().Before(*event.ChecksNextRetryAt)) {
+			// A concurrent publish cleared or rescheduled this row after the scan.
 			return nil
 		}
 		input := EventChecksInput{EventStatus: event.Status, PolicyViolations: event.PolicyViolationCount,
@@ -387,7 +398,7 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 			target = u.getWorkflowURL(result.WorkflowID)
 		}
 		next := models.CIEventChecks{State: string(result.State), Description: result.Description, TargetURL: target}
-		if event.ChecksState == next.State && event.ChecksDescription == next.Description && event.ChecksTargetURL == next.TargetURL {
+		if event.ChecksPendingSince == nil && event.ChecksState == next.State && event.ChecksDescription == next.Description && event.ChecksTargetURL == next.TargetURL {
 			return nil
 		}
 		// The agreement report (docs/reporting-and-ownership.md) needs the
@@ -407,6 +418,25 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 			postedTarget, peerInput = peer.ChecksTargetURL, EventChecksInput{}
 		}
 
+		// worstCommitPeer takes the commit lock. Recheck ownership after obtaining
+		// it so an older retry cannot post after the new owner has published.
+		if newest, ok := u.store.(store.CIEventSupersedeStore); ok {
+			owner, err := newest.NewestCIEventForCommit(ctx, eventID)
+			if err != nil {
+				return err
+			}
+			if owner != eventID {
+				if event.ChecksNextRetryAt != nil {
+					return u.stopChecksRetry(ctx, event, "superseded")
+				}
+				return nil
+			}
+		}
+		if retry {
+			if reason := checksRetryLimit(event, time.Now()); reason != "" {
+				return u.stopChecksRetry(ctx, event, reason)
+			}
+		}
 		if !u.statusesAllowed(ctx, event.OrgID, event.ProjectID) {
 			// Report mode silent: keep the state for the UI and the API,
 			// post nothing.
@@ -418,18 +448,30 @@ func (u *JobStatusUpdater) PublishEventChecks(ctx context.Context, eventID strin
 			client = u.vcsClients[provider]
 		}
 		if client == nil {
-			u.logger.WithField("provider", provider).Debug("No VCS client available for event checks")
-			return nil
+			if !config.VCSEnabled && !retry {
+				return nil
+			}
+			postErr = errChecksClientUnavailable
+		} else {
+			publishCtx, cancel := context.WithTimeout(ctx, eventChecksPublishTimeout)
+			defer cancel()
+			postErr = u.postEventChecks(ctx, publishCtx, client, event, peerInput, posted, postedTarget)
 		}
-		publishCtx, cancel := context.WithTimeout(ctx, eventChecksPublishTimeout)
-		defer cancel()
-		// A GitHub App project gets a check run (docs/github-app.md).
-		if err := u.postEventChecks(ctx, publishCtx, client, event, peerInput, posted, postedTarget); err != nil {
-			// Nothing is saved, so the next recompute posts again.
-			return fmt.Errorf("updating event checks status: %w", err)
+		if postErr != nil {
+			metrics.EventChecksPosts.WithLabelValues("failure").Inc()
+			// Commit the retry record before returning the provider error.
+			return u.recordChecksFailure(ctx, event, retry, postErr)
 		}
+		metrics.EventChecksPosts.WithLabelValues("success").Inc()
 		return checksStore.SaveCIEventChecks(ctx, eventID, next)
 	})
+	if err != nil {
+		return err
+	}
+	if postErr != nil {
+		return fmt.Errorf("updating event checks status: %w", postErr)
+	}
+	return nil
 }
 
 func (u *JobStatusUpdater) getEventURL(eventID string) string {

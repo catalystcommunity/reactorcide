@@ -136,6 +136,7 @@ export class EventDetailPage extends RcPage {
           fact('received', 'Received'),
           fact('delivery', 'Delivery ID', true),
           fact('checks', 'Reactorcide Checks'),
+          fact('publish', 'Unposted checks'),
           fact('eval', 'Eval job', true),
           fact('duplicate', 'Duplicate of', true),
         ),
@@ -181,6 +182,11 @@ export class EventDetailPage extends RcPage {
         setFact('received', event.receivedAt ? new Date(event.receivedAt).toLocaleString() : undefined)
         setFact('delivery', event.deliveryId)
         setFact('checks', event.checksState ? `${event.checksState}${event.checksDescription ? `: ${event.checksDescription}` : ''}` : undefined)
+        setFact('publish', event.checksPendingSince
+          ? [event.checksPublishError, `Since ${new Date(event.checksPendingSince).toLocaleString()}`,
+              `Retries: ${event.checksRetries ?? 0}`, event.checksNextRetryAt
+                ? `Next retry: ${new Date(event.checksNextRetryAt).toLocaleString()}` : 'Automatic retries stopped'].filter(Boolean).join(' · ')
+          : undefined)
         setFact('eval', event.evalJobId, event.evalJobId ? href(`/jobs/${event.evalJobId}`) : undefined)
         setFact('duplicate', event.duplicateOfEventId, event.duplicateOfEventId ? href(`/events/${event.duplicateOfEventId}`) : undefined)
 

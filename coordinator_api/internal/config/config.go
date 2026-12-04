@@ -60,8 +60,10 @@ var (
 	VCSStarURL    = env.GetEnvOrDefault("REACTORCIDE_VCS_VCSSTAR_URL", "")
 	VCSStarToken  = env.GetEnvOrDefault("REACTORCIDE_VCS_VCSSTAR_TOKEN", "")
 	VCSStarSecret = env.GetEnvOrDefault("REACTORCIDE_VCS_VCSSTAR_SECRET", "")
-	VCSEnabled    = env.GetEnvAsBoolOrDefault("REACTORCIDE_VCS_ENABLED", "false")
-	VCSBaseURL    = env.GetEnvOrDefault("REACTORCIDE_VCS_BASE_URL", "https://reactorcide.example.com") // Base URL for status links
+	// EventChecksMaxRetries excludes the first attempt.
+	EventChecksMaxRetries = env.GetEnvAsIntOrDefault("REACTORCIDE_EVENT_CHECKS_MAX_RETRIES", "8")
+	VCSEnabled            = env.GetEnvAsBoolOrDefault("REACTORCIDE_VCS_ENABLED", "false")
+	VCSBaseURL            = env.GetEnvOrDefault("REACTORCIDE_VCS_BASE_URL", "https://reactorcide.example.com") // Base URL for status links
 
 	// CI Code Security configuration
 	CiCodeAllowlist = env.GetEnvOrDefault("REACTORCIDE_CI_CODE_ALLOWLIST", "")

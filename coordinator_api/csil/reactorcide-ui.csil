@@ -2273,6 +2273,10 @@ CIEventDetail = {
     ;; pending | success | failure. Absent when none was posted.
     ? checks_state: text,
     ? checks_description: text,
+    ? checks_pending_since: text,
+    ? checks_next_retry_at: text,
+    ? checks_retries: uint,
+    ? checks_publish_error: text,
     ? checks_published_at: text,
     ;; WP2 principals: the principal of the event actor (actor above is the
     ;; VCS login text).

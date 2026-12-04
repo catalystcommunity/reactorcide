@@ -150,6 +150,17 @@ func ciEventToDetail(event *models.CIEvent) csilapi.CIEventDetail {
 	detail.DeliveryId = optionalText(event.DeliveryID)
 	detail.ChecksState = optionalText(event.ChecksState)
 	detail.ChecksDescription = optionalText(event.ChecksDescription)
+	if event.ChecksPendingSince != nil {
+		since := formatTime(*event.ChecksPendingSince)
+		detail.ChecksPendingSince = &since
+		retries := uint64(event.ChecksRetries)
+		detail.ChecksRetries = &retries
+		detail.ChecksPublishError = optionalText(event.ChecksPublishError)
+		if event.ChecksNextRetryAt != nil {
+			next := formatTime(*event.ChecksNextRetryAt)
+			detail.ChecksNextRetryAt = &next
+		}
+	}
 	if event.ChecksPublishedAt != nil {
 		published := formatTime(*event.ChecksPublishedAt)
 		detail.ChecksPublishedAt = &published

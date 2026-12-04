@@ -90,6 +90,17 @@ describe('EventDetail', () => {
     expect(page.textContent).toContain('success: 1 workflow passed, 1 skipped')
   })
 
+  it('shows the last published check alongside a stopped retry', async () => {
+    state = { data: { ...EVENT, event: { ...EVENT.event, checksPendingSince: EVENT.event.receivedAt,
+      checksRetries: 3, checksPublishError: 'provider timed out (retry limit reached)' } },
+      error: undefined, loading: false, loaded: true }
+    const page = await renderEvent()
+    expect(page.textContent).toContain('success: 1 workflow passed, 1 skipped')
+    expect(page.textContent).toContain('provider timed out (retry limit reached)')
+    expect(page.textContent).toContain('Retries: 3')
+    expect(page.textContent).toContain('Automatic retries stopped')
+  })
+
   it('lists every workflow decision with its reasons, and links the workflow it created', async () => {
     state = { data: EVENT, error: undefined, loading: false, loaded: true }
     const page = await renderEvent()
