@@ -27,13 +27,19 @@ type resolvingVCSClient struct {
 	// commitLoginsErr, when set, fails ListPRCommitLogins.
 	commitLoginsErr error
 	statusUpdates   []vcs.StatusUpdate
+	// honorContext, when set, fails file listing and status posts on a
+	// context that has ended, as a real provider call does.
+	honorContext bool
 }
 
 func (c *resolvingVCSClient) ResolveActorSubjects(_ context.Context, _ string, login string) ([]string, error) {
 	return append([]string(nil), c.subjects[strings.ToLower(login)]...), nil
 }
 
-func (c *resolvingVCSClient) ListPRFiles(context.Context, string, *vcs.PullRequestInfo) ([]string, error) {
+func (c *resolvingVCSClient) ListPRFiles(ctx context.Context, _ string, _ *vcs.PullRequestInfo) ([]string, error) {
+	if c.honorContext && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	return append([]string(nil), c.files...), nil
 }
 
@@ -67,7 +73,10 @@ func newApprovalHarness(t *testing.T, subjects map[string][]string) *approvalHar
 			return &current, nil
 		},
 	}}
-	h.client.UpdateCommitStatusFunc = func(_ context.Context, _ string, update vcs.StatusUpdate) error {
+	h.client.UpdateCommitStatusFunc = func(ctx context.Context, _ string, update vcs.StatusUpdate) error {
+		if h.client.honorContext && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		h.client.statusUpdates = append(h.client.statusUpdates, update)
 		return nil
 	}
@@ -253,6 +262,29 @@ func TestAccept_PostsReviewsStatusAndStartsNoCI(t *testing.T) {
 	assert.Equal(t, vcs.StatusPending, statuses[1].State)
 	assert.Contains(t, statuses[1].Description, "trust-anchors (0 of 1)")
 	assert.Empty(t, h.store.CreateJobCalls)
+}
+
+// The webhook request of a large pull request can end before its changed
+// files are listed. The recorded accept must still give a reviews status.
+func TestAccept_PostsReviewsStatusAfterRequestEnds(t *testing.T) {
+	h := newApprovalHarness(t, map[string][]string{"todpunk": {"repository_write"}})
+	reviews := []models.RequiredReview{{ID: "trust-anchors", Paths: []string{"crypto/**"}, Accept: []string{"vcs_user:github/todpunk"}}}
+	h.store.ProjectTrust = &models.CITrustSettings{RequiredReviews: &reviews}
+	h.client.files = []string{"crypto/keys.rs"}
+	h.client.honorContext = true
+	h.comment(t, "todpunk", "/reactorcide accept trust-anchors", 1)
+	require.Len(t, h.store.CreatedCIApprovals, 1)
+
+	target, err := h.handler.loadPRTarget(context.Background(), h.project, h.pr.Number)
+	require.NoError(t, err)
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	h.handler.publishReviewsStatus(ended, h.project, target)
+	statuses := h.reviewStatuses()
+	require.Len(t, statuses, 2)
+	assert.Equal(t, vcs.StatusSuccess, statuses[1].State, statuses[1].Description)
+	assert.Equal(t, "head123", statuses[1].SHA)
+	assert.Equal(t, "base456", statuses[1].BaseSHA)
 }
 
 func TestNonAuthorReview_AuthorCannotSatisfy(t *testing.T) {
