@@ -2,112 +2,46 @@ package auth
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/tls"
-	"crypto/x509"
 	"fmt"
-	"net"
-	"time"
 
 	rpctransport "github.com/catalystcommunity/csilgen/transports/go"
 	localrp "github.com/catalystcommunity/linkkeys/sdks/local-rp/go"
 	api "github.com/catalystcommunity/linkkeys/sdks/local-rp/go/generated"
 )
 
-// maxRPFrameSize bounds a single CSIL-RPC frame, matching the local-RP
-// SDK's own cap (sdks/local-rp/go/rpc.go's maxFrameSize) so a malicious or
-// compromised RP server can't drive this client to an unbounded allocation
-// via a forged length prefix.
-const maxRPFrameSize = 1024 * 1024
-
-// tcpRPTransport is the production RPTransport: a TLS connection pinned to
-// a configured set of SPKI SHA-256 fingerprints (no CA chain — the pin is
-// the entire trust anchor, exactly as example.md's dialPinnedTLS and
-// sdks/local-rp/go/rpc.go's unexported dialTLS do), carrying CSIL-RPC calls
-// to the "Rp" service with the API key in the envelope's auth field.
+// tcpRPTransport is the production RPTransport. It carries CSIL-RPC calls to
+// the "Rp" service with the API key in the envelope's auth field.
+//
+// The server's TLS certificate is a throwaway and is not pinned. Trust comes
+// from the channel binding: after the TLS 1.3 handshake the server signs the
+// TLS exporter with one of its domain signing keys, and localrp.DialBound
+// checks that key against fingerprints. The API key is not sent until that
+// proof verifies.
 type tcpRPTransport struct {
-	addr         string
-	fingerprints []string
-	apiKey       string
-	dial         func(hostPort string) (net.Conn, error)
-	dialTimeout  time.Duration
+	endpoint localrp.DomainEndpoint
+	apiKey   string
+	dialer   localrp.Transport
 }
 
 // newTCPRPTransport constructs the default production RPTransport.
+// fingerprints are the fp= values of the RP domain's _linkkeys TXT record.
 func newTCPRPTransport(addr string, fingerprints []string, apiKey string) *tcpRPTransport {
-	std := localrp.NewStdTransport()
 	return &tcpRPTransport{
-		addr:         addr,
-		fingerprints: fingerprints,
-		apiKey:       apiKey,
-		dial:         std.Dial,
-		dialTimeout:  30 * time.Second,
+		endpoint: localrp.DomainEndpoint{Fingerprints: fingerprints, TCPAddr: addr},
+		apiKey:   apiKey,
+		dialer:   localrp.NewStdTransport(),
 	}
 }
 
-func (t *tcpRPTransport) dialPinnedTLS() (*tls.Conn, error) {
-	raw, err := t.dial(t.addr)
-	if err != nil {
-		return nil, err
-	}
-
-	hostname := t.addr
-	if h, _, err := net.SplitHostPort(t.addr); err == nil {
-		hostname = h
-	}
-
-	tlsCfg := &tls.Config{
-		ServerName:         hostname,
-		InsecureSkipVerify: true, // pinned verification below replaces the WebPKI chain
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return fmt.Errorf("no peer certificate presented")
-			}
-			cert, err := x509.ParseCertificate(rawCerts[0])
-			if err != nil {
-				return fmt.Errorf("bad certificate encoding: %w", err)
-			}
-			now := time.Now()
-			if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
-				return fmt.Errorf("certificate is not within its validity period")
-			}
-			pub, ok := cert.PublicKey.(ed25519.PublicKey)
-			if !ok {
-				return fmt.Errorf("peer certificate is not an Ed25519 key")
-			}
-			fp := localrp.Fingerprint([]byte(pub))
-			for _, want := range t.fingerprints {
-				if fp == want {
-					return nil
-				}
-			}
-			return fmt.Errorf("certificate fingerprint %s does not match any pinned RP fingerprint", fp)
-		},
-	}
-
-	conn := tls.Client(raw, tlsCfg)
-	ctx, cancel := context.WithTimeout(context.Background(), t.dialTimeout)
-	defer cancel()
-	if err := conn.HandshakeContext(ctx); err != nil {
-		_ = raw.Close()
-		return nil, fmt.Errorf("TLS handshake with RP server: %w", err)
-	}
-	return conn, nil
-}
-
-// Call implements RPTransport: dial, TLS-pin, send one API-key-authenticated
+// Call implements RPTransport: dial, verify the channel binding, send one API-key-authenticated
 // CSIL-RPC request to the "Rp" service, and return the response payload.
 func (t *tcpRPTransport) Call(_ context.Context, op string, payload []byte) ([]byte, error) {
-	conn, err := t.dialPinnedTLS()
+	conn, err := localrp.DialBound(t.dialer, &t.endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("dial RP: %w", err)
 	}
 	defer conn.Close()
-
-	carrier, err := rpctransport.NewStreamCarrierWithMaxFrame(conn, maxRPFrameSize)
-	if err != nil {
-		return nil, fmt.Errorf("max frame: %w", err)
-	}
+	carrier := conn.Carrier()
 
 	req := rpctransport.NewRpcRequest("Rp", op, payload).WithAuth(t.apiKey)
 	frame, err := req.Encode()

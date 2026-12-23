@@ -42,7 +42,7 @@ func withNoopCapabilities(fc *fakeCoordinator) {
 	})
 }
 
-func TestLoginSubmit_BeginsLoginAndRedirects(t *testing.T) {
+func TestLoginSubmit_BeginsLoginAndPostsToIDP(t *testing.T) {
 	fc := newFakeCoordinator()
 	withAuthMode(fc, "local-rp", false, true)
 	withNoopCapabilities(fc)
@@ -54,7 +54,7 @@ func TestLoginSubmit_BeginsLoginAndRedirects(t *testing.T) {
 		if req.IdentityHint == nil || *req.IdentityHint != "user@example.com" {
 			return fakeServiceErrorPayload("bad_request", "unexpected identity hint"), "ServiceError", true
 		}
-		resp := csilapi.BeginLoginResponse{RedirectUrl: "https://idp.example/authorize?attempt=attempt-1", AttemptToken: "attempt-1"}
+		resp := csilapi.BeginLoginResponse{RedirectUrl: "https://idp.example/auth/authorize?signed_request=signed-blob&username=user", AttemptToken: "attempt-1"}
 		return mustEncode(csilapi.EncodeBeginLoginResponse(resp)), "BeginLoginResponse", false
 	})
 	h := newTestWebHandler(t, fc)
@@ -65,15 +65,24 @@ func TestLoginSubmit_BeginsLoginAndRedirects(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.withSession(h.LoginSubmit)(rec, req)
 
-	if rec.Code != http.StatusFound {
-		t.Fatalf("status = %d, want 302; body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if loc := rec.Header().Get("Location"); loc != "https://idp.example/authorize?attempt=attempt-1" {
-		t.Errorf("Location = %q, want the coordinator's redirect_url", loc)
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+	for _, want := range []string{
+		`method="post" action="https://idp.example/auth/authorize"`,
+		`name="signed_request" value="signed-blob"`,
+		`name="username" value="user"`,
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("hand-off page has no %s; body=%s", want, rec.Body.String())
+		}
 	}
 
 	// The attempt token must be stashed before leaving for the IDP: the
-	// callback redirect carries only encrypted_token, so this cookie is the
+	// callback carries only encrypted_token, so this cookie is the
 	// only way complete-login ever sees the other half.
 	attemptCookie := findCookie(rec, loginAttemptCookieName)
 	if attemptCookie == nil {
@@ -88,8 +97,23 @@ func TestLoginSubmit_BeginsLoginAndRedirects(t *testing.T) {
 	if !attemptCookie.Secure {
 		t.Errorf("attempt cookie must be Secure by default")
 	}
-	if attemptCookie.SameSite != http.SameSiteLaxMode {
-		t.Errorf("attempt cookie SameSite = %v, want Lax so it survives the IDP redirect", attemptCookie.SameSite)
+	if attemptCookie.SameSite != http.SameSiteNoneMode {
+		t.Errorf("attempt cookie SameSite = %v, want None so the IDP's cross-site POST carries it", attemptCookie.SameSite)
+	}
+}
+
+func TestLoginHandoffPage(t *testing.T) {
+	page, err := loginHandoffPage("https://idp.example/auth/authorize?username=%22%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(page), "<script>alert") {
+		t.Errorf("field value is not escaped: %s", page)
+	}
+	for _, bad := range []string{"javascript:alert(1)", "/relative?a=b", "https://"} {
+		if _, err := loginHandoffPage(bad); err == nil {
+			t.Errorf("loginHandoffPage(%q) succeeded, want an error", bad)
+		}
 	}
 }
 
@@ -105,7 +129,7 @@ func findCookie(rec *httptest.ResponseRecorder, name string) *http.Cookie {
 }
 
 // TestAuthCallback_UsesAttemptCookie exercises the shape a real IDP callback
-// has: only encrypted_token in the query, the attempt token in the cookie
+// has: only encrypted_token in the posted form, the attempt token in the cookie
 // LoginSubmit set. Before the cookie existed this request could not complete
 // a login at all.
 func TestAuthCallback_UsesAttemptCookie(t *testing.T) {
@@ -128,7 +152,8 @@ func TestAuthCallback_UsesAttemptCookie(t *testing.T) {
 	})
 	h := newTestWebHandler(t, fc)
 
-	req := httptest.NewRequest(http.MethodGet, "/app/auth/callback?encrypted_token=enc-abc", nil)
+	req := httptest.NewRequest(http.MethodPost, "/app/auth/callback", strings.NewReader("encrypted_token=enc-abc"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(&http.Cookie{Name: loginAttemptCookieName, Value: "attempt-1"})
 	rec := httptest.NewRecorder()
 	h.withSession(h.AuthCallback)(rec, req)

@@ -17,11 +17,11 @@ import (
 const sessionCookieName = "rc_session"
 
 // loginAttemptCookieName is the browser-facing cookie that carries the
-// opaque attempt token begin-login issued, from POST /app/login to GET
+// opaque attempt token begin-login issued, from POST /app/auth/login to
 // /app/auth/callback. The coordinator deliberately keeps the pending LinkKeys
 // login server-side (in auth_login_attempts, keyed by the SHA-256 hash of
 // this token) and hands the browser only this single-use token, so the
-// callback needs some way to present it again. The IDP's callback redirect
+// callback needs some way to present it again. The IDP's callback
 // carries the encrypted token and nothing else, which is why this cannot ride
 // in the URL.
 const loginAttemptCookieName = "rc_login_attempt"
@@ -313,11 +313,21 @@ func (h *WebHandler) loginAttemptToken(r *http.Request) string {
 	return c.Value
 }
 
-// setLoginAttemptCookie stashes the attempt token for the callback. Same
-// flags as the session cookie — HttpOnly, Secure unless dev, SameSite=Lax so
-// it survives the IDP's top-level redirect back to /app/auth/callback — but
-// short-lived, since it is redeemable exactly once and only for the next few
-// minutes.
+// loginAttemptSameSite is None because the IDP's callback is a cross-site
+// POST, and the browser sends no Lax cookie with it. The nonce check at the
+// coordinator still ties the posted token to this attempt. Browsers refuse
+// None without Secure, so insecure local development sets no attribute.
+func loginAttemptSameSite() http.SameSite {
+	if config.WebCookieInsecure {
+		return http.SameSiteDefaultMode
+	}
+	return http.SameSiteNoneMode
+}
+
+// setLoginAttemptCookie stashes the attempt token for the callback.
+// HttpOnly, Secure unless dev, and short-lived, since it is redeemable
+// exactly once and only for the next few minutes. SameSite is
+// loginAttemptSameSite, not Lax as on the session cookie.
 func (h *WebHandler) setLoginAttemptCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     loginAttemptCookieName,
@@ -327,7 +337,7 @@ func (h *WebHandler) setLoginAttemptCookie(w http.ResponseWriter, token string) 
 		MaxAge:   int(loginAttemptCookieTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   !config.WebCookieInsecure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: loginAttemptSameSite(),
 	})
 }
 
@@ -344,7 +354,7 @@ func (h *WebHandler) clearLoginAttemptCookie(w http.ResponseWriter) {
 		Expires:  time.Unix(0, 0),
 		HttpOnly: true,
 		Secure:   !config.WebCookieInsecure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: loginAttemptSameSite(),
 	})
 }
 

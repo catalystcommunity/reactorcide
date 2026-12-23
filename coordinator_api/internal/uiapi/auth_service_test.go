@@ -209,3 +209,16 @@ func TestBootstrapAdmin_HappyPath(t *testing.T) {
 	_, err = as.BootstrapAdmin(anonCtx(), csilapi.BootstrapAdminRequest{BootstrapToken: "correct-token"})
 	requireCode(t, err, "unauthorized")
 }
+
+// The local-rp SDK compares the arrived URL, without the token, with the
+// callback URL that the IDP signed, so the two must be equal.
+func TestArrivedURLKeepsTheCallbackURL(t *testing.T) {
+	withUICallbackURL(t)
+	cb, err := callbackURL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := arrivedURLFor(cb, "tok"), "https://coordinator.example.test/app/auth/callback?encrypted_token=tok"; got != want {
+		t.Fatalf("arrivedURLFor() = %q, want %q", got, want)
+	}
+}

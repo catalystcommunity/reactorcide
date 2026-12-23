@@ -19,7 +19,7 @@ import (
 // coordinator's own configured LinkKeys RP server (the "Rp" CSIL service:
 // sign-request, decrypt-token, verify-assertion, userinfo-fetch — see
 // linkkeys' sdks/local-rp/go/example.md, which RPBackend mirrors).
-// Production uses newTCPRPTransport (TLS pinned to
+// Production uses newTCPRPTransport (channel binding checked against
 // config.LinkKeysRPFingerprints, API key in the CSIL-RPC envelope's auth
 // field); tests inject a fake so no real network/TLS is exercised.
 type RPTransport interface {
@@ -53,8 +53,8 @@ type rpPending struct {
 // NewRPBackend constructs the rp-mode backend. apiKey is the decrypted RP
 // API key (see LoadOrBootstrapRPAPIKey), which authenticates every Rp
 // CSIL-RPC call via the envelope's auth field. transport, if nil, defaults
-// to a TLS-pinned TCP CSIL-RPC client dialing config.LinkKeysRPAddr, pinned
-// to config.LinkKeysRPFingerprints.
+// to a TCP CSIL-RPC client that dials config.LinkKeysRPAddr and requires a
+// channel-binding proof by a key in config.LinkKeysRPFingerprints.
 func NewRPBackend(apiKey string, transport RPTransport) (*RPBackend, error) {
 	if strings.TrimSpace(config.LinkKeysRPAddr) == "" {
 		return nil, fmt.Errorf("auth: REACTORCIDE_LINKKEYS_RP_ADDR must be set for rp mode")

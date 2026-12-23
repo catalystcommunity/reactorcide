@@ -14,7 +14,7 @@ require (
 	github.com/brianvoe/gofakeit/v6 v6.28.0
 	github.com/catalystcommunity/app-utils-go v1.0.9
 	github.com/catalystcommunity/csilgen/transports/go v0.0.0-20260926220402-baec1dad191c
-	github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261125235542-0996efcfa718
+	github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261223043149-4db0c9bfb941
 	github.com/catalystcommunity/reactorcide/coredb v0.0.0-00010101000000-000000000000
 	github.com/catalystcommunity/vcsstar/clients/go v0.2.16
 	github.com/docker/docker v28.5.1+incompatible
@@ -75,6 +75,7 @@ require (
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/cloudflare/circl v1.6.5 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
 	github.com/containerd/log v0.1.0 // indirect
