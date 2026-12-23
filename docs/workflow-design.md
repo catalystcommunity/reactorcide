@@ -112,6 +112,15 @@ The trigger API returns HTTP 201 when it records all workflow outcomes. Its
 response includes `accepted`, `not_admitted`, or `submission_failed` for each
 workflow. A malformed request or a storage failure remains an API error.
 
+A submission does not depend on the connection. When the client or a gateway
+stops waiting, the coordinator still completes it. A repeat with the same
+`operation_id` from the same parent job returns the workflows of the first
+submission and starts nothing again. While the first submission runs, a repeat
+gets HTTP 409 `submission_in_progress`. runnerlib repeats a submission for up
+to 5 minutes after a lost answer (a timeout, a dropped connection, or HTTP 409,
+429, 502, 503, or 504), and at most 3 times after HTTP 500. Then the job
+fails, so a missing workflow cannot show as a success.
+
 The `workflows` array takes precedence. When it is absent, the legacy `workflow` plus `jobs` form collapses to one workflow. When the workflow name is empty, the coordinator uses the default name `Reactorcide Jobs, repo: <name>`.
 
 The coordinator cannot read `job_file` references from an API submission, because it has no workspace. runnerlib resolves each `job_file` before it submits, so the `workflows` form always contains complete job specs.

@@ -204,6 +204,8 @@ id_ed25519*
 coordinator_api/reactorcide
 reactorcide
 webapp/reactorcide-web
+deployment/reactorcide-linux-*
+deployment/reactorcide-web-linux-*
 
 # Demo config (contains user-specific values)
 demo/demo-config.yaml

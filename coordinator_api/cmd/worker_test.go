@@ -191,3 +191,10 @@ func TestGatherCustomCharacteristics_IntList(t *testing.T) {
 		t.Errorf("got %#v, want %#v", got, want)
 	}
 }
+
+func TestAdditionalArches(t *testing.T) {
+	got := additionalArches("amd64", []string{" arm64", "", "amd64", "arm64"})
+	if len(got) != 1 || got[0] != "arm64" {
+		t.Fatalf("got %v", got)
+	}
+}

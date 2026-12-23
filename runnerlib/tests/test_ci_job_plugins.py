@@ -331,12 +331,13 @@ def test_egress_rust_pin_meets_the_crate_minimum():
     major, minor, _ = (int(part) for part in module.EGRESS_RUST_TOOLCHAIN.split("."))
     assert (major, minor) >= module.EGRESS_RUST_MINIMUM
     dockerfile = (REPOSITORY_ROOT / "egress_proxy" / "Dockerfile").read_text()
-    assert f"FROM rust:{module.EGRESS_RUST_TOOLCHAIN}-" in dockerfile
+    assert f"FROM --platform=$BUILDPLATFORM rust:{module.EGRESS_RUST_TOOLCHAIN}-" in dockerfile
 
 
 def test_egress_dockerfile_pins_every_base_image():
     dockerfile = (REPOSITORY_ROOT / "egress_proxy" / "Dockerfile").read_text()
-    bases = [line.split()[1] for line in dockerfile.splitlines() if line.startswith("FROM ")]
+    bases = [next(word for word in line.split()[1:] if not word.startswith("--"))
+             for line in dockerfile.splitlines() if line.startswith("FROM ")]
     assert bases
     for base in bases:
         assert "@sha256:" in base, f"{base} has no digest"

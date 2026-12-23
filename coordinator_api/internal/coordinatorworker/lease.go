@@ -323,6 +323,7 @@ func runLease(c client, runner worker.JobRunner, lease csilapi.Lease, tracker *l
 		StorageRequest:     derefWireText(lease.Resources.StorageRequest),
 		StorageLimit:       derefWireText(lease.Resources.StorageLimit),
 		JobID:              lease.JobId,
+		Arch:               derefWireText(lease.Arch),
 	}
 	// The cache decision of the coordinator (cache.go).
 	jobConfig.Cache = cacheConfigFromLease(lease.Cache)

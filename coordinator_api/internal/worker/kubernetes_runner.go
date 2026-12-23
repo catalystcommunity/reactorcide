@@ -469,7 +469,7 @@ func (kr *KubernetesRunner) SpawnJob(ctx context.Context, config *JobConfig) (st
 			RunAsNonRoot: &runAsNonRoot,
 		},
 		Resources:      podResources,
-		NodeSelector:   kr.scheduling.nodeSelectorCopy(),
+		NodeSelector:   kr.scheduling.nodeSelectorForArch(config.Arch),
 		Tolerations:    kr.scheduling.tolerationsCopy(),
 		Affinity:       kr.scheduling.affinityCopy(),
 		InitContainers: []corev1.Container{prepareWorkspace},

@@ -654,7 +654,8 @@ class TestAPITriggerSubmission:
                 import urllib.error
                 mock_opener = MagicMock()
                 mock_opener.open.side_effect = urllib.error.URLError("connection refused")
-                with patch('urllib.request.build_opener', return_value=mock_opener):
+                with patch('urllib.request.build_opener', return_value=mock_opener), \
+                        patch('src.workflow.SUBMIT_RETRY_SECONDS', 0):
                     with pytest.raises(RuntimeError, match="submission failed"):
                         ctx.flush_triggers()
 
@@ -714,9 +715,11 @@ class TestAPITriggerSubmission:
                     hdrs={},
                     fp=None,
                 )
-                with patch('urllib.request.build_opener', return_value=mock_opener):
+                with patch('urllib.request.build_opener', return_value=mock_opener), \
+                        patch('src.workflow.time.sleep'):
                     with pytest.raises(RuntimeError, match="status 500"):
                         ctx.flush_triggers()
+                assert mock_opener.open.call_count == 3, "a coordinator error is repeated a few times only"
 
                 # triggers.json should still exist
                 assert triggers_file.exists()
@@ -860,3 +863,44 @@ def test_trigger_redirect_handler_refuses_other_host():
         handler.redirect_request(req, None, 302, "Found", {}, "http://evil.example/steal")
     with pytest.raises(urllib.error.URLError):
         handler.redirect_request(req, None, 302, "Found", {}, "http://coordinator:6081/api/v1/jobs/j/triggers")
+
+
+def _http_error(code):
+    import urllib.error
+    return urllib.error.HTTPError(url="http://c", code=code, msg="", hdrs={}, fp=None)
+
+
+def _submit(monkeypatch, tmp_path, answers):
+    """Flush one trigger with the scripted answers; return the sent requests."""
+    for name, value in {"REACTORCIDE_COORDINATOR_URL": "http://coordinator:6080",
+                        "REACTORCIDE_API_TOKEN": "t", "REACTORCIDE_JOB_ID": "job-1"}.items():
+        monkeypatch.setenv(name, value)
+    created = MagicMock(status=201)
+    created.__enter__ = MagicMock(return_value=created)
+    created.__exit__ = MagicMock(return_value=False)
+    opener = MagicMock()
+    opener.open.side_effect = [created if answer == 201 else answer for answer in answers]
+    monkeypatch.setattr("urllib.request.build_opener", lambda *_: opener)
+    monkeypatch.setattr("src.workflow.time.sleep", lambda _: None)
+    ctx = WorkflowContext(triggers_file=str(tmp_path / "triggers.json"), allow_insecure_transport=True)
+    ctx.trigger_job("test")
+    try:
+        ctx.flush_triggers()
+    finally:
+        sent = [call.args[0].data for call in opener.open.call_args_list]
+        assert len(set(sent)) == 1, "a repeat is the same submission with the same operation ID"
+    return sent
+
+
+def test_lost_response_sends_the_same_submission_again(monkeypatch, tmp_path):
+    """A 504, a timeout, and "still running" do not fail the evaluation."""
+    import http.client
+    answers = [_http_error(504), TimeoutError(), http.client.RemoteDisconnected(), _http_error(409), 201]
+    assert len(_submit(monkeypatch, tmp_path, answers)) == 5
+    assert not (tmp_path / "triggers.json").exists()
+
+
+@pytest.mark.parametrize("code", [400, 401, 403, 404])
+def test_refused_submission_is_not_repeated(monkeypatch, tmp_path, code):
+    with pytest.raises(RuntimeError, match=f"status {code}"):
+        _submit(monkeypatch, tmp_path, [_http_error(code)])

@@ -1,15 +1,19 @@
-# Use multi-stage build to get CA certificates
+# The build context holds one binary for each platform, for example
+# reactorcide-web-linux-arm64. BuildKit sets TARGETARCH.
+
+# Use multi-stage build to get CA certificates.
 FROM alpine:latest AS certs
 RUN apk add --no-cache ca-certificates
 
 # Final stage - minimal scratch-based image
 FROM scratch
+ARG TARGETARCH
 
 # Copy CA certificates for HTTPS calls
 COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 # Copy the statically-linked binary
-COPY reactorcide-web /reactorcide-web
+COPY reactorcide-web-linux-${TARGETARCH} /reactorcide-web
 
 # Expose web UI port
 EXPOSE 5080

@@ -1,0 +1,19 @@
+id: reactorcide-arm64
+name: Reactorcide arm64
+description: "Run the coordinator and runnerlib tests on a linux/arm64 node after a merge."
+
+# These jobs run after the merge, not on the pull request, and no release job
+# waits for them: the cluster has one arm64 node, and an outage of it must not
+# stop pull requests or releases.
+on:
+  events:
+    - pull_request_merged
+  branches:
+    - main
+
+jobs:
+  test-go-arm64:
+    job_file: test-go-arm64.yaml
+
+  test-python-arm64:
+    job_file: test-python-arm64.yaml

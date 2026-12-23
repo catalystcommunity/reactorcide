@@ -1142,7 +1142,12 @@ type SubmitTriggersResponse struct {
 	Workflows     []worker.TriggerWorkflowOutcome `json:"workflows,omitempty"`
 }
 
-// SubmitTriggers handles POST /api/v1/jobs/{job_id}/triggers
+// triggerSubmissionLimit bounds one trigger submission.
+const triggerSubmissionLimit = 10 * time.Minute
+
+// SubmitTriggers handles POST /api/v1/jobs/{job_id}/triggers. It is
+// idempotent for one operation_id of one parent job: a repeat returns the
+// workflows of the first submission.
 func (h *JobHandler) SubmitTriggers(w http.ResponseWriter, r *http.Request) {
 	jobID := h.getID(r, "job_id")
 	if jobID == "" {
@@ -1189,8 +1194,31 @@ func (h *JobHandler) SubmitTriggers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Process triggers via TriggerProcessor
-	result, err := h.triggerProcessor.ProcessTriggersFromDataWithOutcomes(r.Context(), body, "", parentJob)
+	// The submission does not depend on the connection. A client or a gateway
+	// that stops waiting must not leave a part of the workflows. The client
+	// sends the same submission again: it waits for the first one through the
+	// lock, and then gets the workflows that exist (ensureWorkflow finds them
+	// by event or by operation ID).
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), triggerSubmissionLimit)
+	defer cancel()
+	var result worker.TriggerProcessingResult
+	process := func(ctx context.Context) error {
+		var processErr error
+		result, processErr = h.triggerProcessor.ProcessTriggersFromDataWithOutcomes(ctx, body, "", parentJob)
+		return processErr
+	}
+	if locker, ok := h.store.(store.TriggerSubmissionLocker); ok {
+		var acquired bool
+		acquired, err = locker.WithTriggerSubmissionLock(ctx, parentJob.JobID, process)
+		if err == nil && !acquired {
+			w.Header().Set("Retry-After", "2")
+			h.respondWithJSON(w, http.StatusConflict, ErrorResponse{Error: "submission_in_progress",
+				Message: "an earlier submission of this job is still running; send the same request again"})
+			return
+		}
+	} else {
+		err = process(ctx)
+	}
 	if err != nil {
 		log.Printf("trigger processing failed for parent job %s: %v", parentJob.JobID, err)
 		if worker.IsInvalidTriggerError(err) {

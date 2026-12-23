@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -141,6 +142,13 @@ var workerFlags = []cli.Flag{
 		Usage: "Worker \"arch\" characteristic (default: auto-detected, e.g. amd64/arm64). " +
 			"An explicit override is taken verbatim, no normalization.",
 		EnvVars: []string{"REACTORCIDE_WORKER_ARCH"},
+	},
+	&cli.StringSliceFlag{
+		Name: "additional-arch",
+		Usage: "Another architecture that this worker runs jobs on, for example arm64 (repeatable). " +
+			"Only for the kubernetes runtime: the worker selects the node of each job by its arch, " +
+			"and a job that names no arch runs on --arch",
+		EnvVars: []string{"REACTORCIDE_WORKER_ADDITIONAL_ARCHES"},
 	},
 	&cli.StringSliceFlag{
 		Name: "custom",
@@ -364,6 +372,7 @@ func RunWorker(ctx *cli.Context) error {
 		Hostname:               hostname,
 		OS:                     workerOS,
 		Arch:                   workerArch,
+		AdditionalArches:       additionalArches(workerArch, ctx.StringSlice("additional-arch")),
 		Custom:                 custom,
 		WorkerVersion:          ctx.String("worker-version"),
 		ContainerRuntime:       containerRuntime,
@@ -388,6 +397,19 @@ func RunWorker(ctx *cli.Context) error {
 	}
 	logging.Log.Info("Worker stopped")
 	return nil
+}
+
+// additionalArches returns the --additional-arch values without empty values,
+// repeats, and the arch of the worker.
+func additionalArches(workerArch string, values []string) []string {
+	var out []string
+	for _, arch := range values {
+		arch = strings.TrimSpace(arch)
+		if arch != "" && arch != workerArch && !slices.Contains(out, arch) {
+			out = append(out, arch)
+		}
+	}
+	return out
 }
 
 // loadWorkerEnrollmentToken resolves the enrollment token from a file (if

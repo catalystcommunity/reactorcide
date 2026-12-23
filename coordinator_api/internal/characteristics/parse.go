@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 )
 
 // DefaultOS is the value injected for a job's "os" characteristic when the
@@ -83,6 +84,29 @@ func ParseWorkerCharacteristics(os, arch string, custom []KV) (Characteristics, 
 			return nil, err
 		}
 		c[kv.Key] = val
+	}
+	return c, nil
+}
+
+// WithAdditionalArches returns the characteristics of a worker that also runs
+// jobs of other architectures than its own arch. The arch value becomes a
+// list, with the arch of the worker first.
+func WithAdditionalArches(c Characteristics, additional []string) (Characteristics, error) {
+	own, ok := c["arch"].(StringValue)
+	if !ok || len(additional) == 0 {
+		return c, nil
+	}
+	arches := StringListValue{string(own)}
+	for _, arch := range additional {
+		if arch == "" {
+			return nil, fmt.Errorf("characteristics: an additional arch is empty")
+		}
+		if !slices.Contains(arches, arch) {
+			arches = append(arches, arch)
+		}
+	}
+	if len(arches) > 1 {
+		c["arch"] = arches
 	}
 	return c, nil
 }

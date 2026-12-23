@@ -32,3 +32,13 @@ type WorkflowRetryLocker interface {
 	// until the transaction ends.
 	WithWorkflowRetryLock(ctx context.Context, workflowID string, fn func(ctx context.Context) error) (acquired bool, err error)
 }
+
+// TriggerSubmissionLocker serializes the trigger submissions of one parent
+// job across replicas. A client that lost the response sends the same
+// submission again, possibly while the first one still runs.
+type TriggerSubmissionLocker interface {
+	// WithTriggerSubmissionLock runs fn while it holds the submission lock of
+	// the parent job. It does not wait: acquired is false, and fn does not
+	// run, when another submission holds the lock.
+	WithTriggerSubmissionLock(ctx context.Context, parentJobID string, fn func(ctx context.Context) error) (acquired bool, err error)
+}

@@ -43,10 +43,11 @@ type CIEventSupersedeStore interface {
 }
 
 // CIEventCommitPeersStore finds the other current events of the commit of an
-// event: of each other pull request group (a push has none), the newest
-// event that is not a duplicate. A push and a merged pull request can build
-// the same commit. They share the commit's one "Reactorcide Checks" status,
-// so the status shows the worst of their results.
+// event: of each other pull request group (a push has none) and of each
+// other tag, the newest event that is not a duplicate. A push, a merged pull
+// request, and two tags can build the same commit. They share the commit's
+// one "Reactorcide Checks" status, so the status shows the worst of their
+// results.
 type CIEventCommitPeersStore interface {
 	// ListCommitPeerCIEvents first takes a lock on the commit in the
 	// transaction of ctx (WithCIEventChecksLock), so the publishes of the

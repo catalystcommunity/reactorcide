@@ -370,6 +370,7 @@ These `worker` values control the Kubernetes Jobs that the worker creates:
 | `jobResourceScope` | empty (`auto`) | `auto`, `pod`, or `container`. See "Resources" in [Worker Operation](../docs/workers.md#resources). |
 | `jobStartupTimeout` | `30m` | Maximum wait for the main container to start. |
 | `jobAutoscaling` | `auto` | Set `disabled` only when no node autoscaler can add capacity. See [Kubernetes scheduling decisions](../docs/workers.md#kubernetes-scheduling-decisions). |
+| `additionalArches` | empty | Other architectures of job Pods, for example `[arm64]`. See [More than one architecture](../docs/workers.md#more-than-one-architecture). |
 | `jobNodeSelector`, `jobTolerations`, `jobAffinity` | empty | Placement of job Pods and of the image pre-seed DaemonSet. |
 | `imagePreseed.name` | `<worker name>-image-preseed` | DaemonSet name prefix, 52 characters or less. |
 | `imagePreseed.toolsImage`, `.pauseImage`, `.timeout` | empty (`busybox:1.36.1-musl`, `registry.k8s.io/pause:3.10`, `30m`) | Images and timeout of the pre-seed DaemonSet. See [Kubernetes image pre-seed](../docs/workers.md#kubernetes-image-pre-seed). |
