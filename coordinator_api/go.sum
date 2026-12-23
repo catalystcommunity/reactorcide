@@ -64,8 +64,8 @@ github.com/catalystcommunity/app-utils-go v1.0.9 h1:0WgpT1XMloyu0BYEwmF3h21LjX0z
 github.com/catalystcommunity/app-utils-go v1.0.9/go.mod h1:6TUs51pXf4+24a5qPBAU/qlH738WrrQBa2JcVDSoot0=
 github.com/catalystcommunity/csilgen/transports/go v0.0.0-20260926220402-baec1dad191c h1:9jKjVvpkeHdvT3MPT0He5PW/Mm+M9/MCug280ZGE+5U=
 github.com/catalystcommunity/csilgen/transports/go v0.0.0-20260926220402-baec1dad191c/go.mod h1:7CdM6CycSuRgLJ1Qt8A10qJZlIIlvSZG8PfkU8s0fCM=
-github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261125235542-0996efcfa718 h1:vipOmoMBXlROO8mQGRqbIztJ3TU3VmMy7CwakSD5OUY=
-github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261125235542-0996efcfa718/go.mod h1:TQCbn9yP3PIg3kIVBrIQ6ASaALJbvFMCw67sh7VQoQo=
+github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261223043149-4db0c9bfb941 h1:LwdY2Vk3bb9KPk6n16gMyGXBbrqYx6eAc+fj1hXtWco=
+github.com/catalystcommunity/linkkeys/sdks/local-rp/go v0.0.0-20261223043149-4db0c9bfb941/go.mod h1:x626o/du+gZF+Qn21oFujoGIc/dM9LMs65XvMgX+JZ0=
 github.com/catalystcommunity/vcsstar/clients/go v0.2.16 h1:qkL/E4RvRii9cVYvz8L1mMs3PzaXbojGfxwF/wHkAuY=
 github.com/catalystcommunity/vcsstar/clients/go v0.2.16/go.mod h1:hzHUP+p/DOT922Zo+aToSEk8xiqw7hkiU6TrmGtII10=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
@@ -74,6 +74,8 @@ github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1x
 github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F97BxZthm/crw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
+github.com/cloudflare/circl v1.6.5 h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA=
+github.com/cloudflare/circl v1.6.5/go.mod h1:h5LNyxAc5nTue9DS5jT+48en2PSDYt3zdGnz5OstK6c=
 github.com/cockroachdb/apd v1.1.0 h1:3LFP3629v+1aKXU5Q37mxmRxX/pIu1nijXydLShEq5I=
 github.com/cockroachdb/apd v1.1.0/go.mod h1:8Sl8LxpKi29FqWXR16WEFZRNSz3SoPzUzeMeY4+DwBQ=
 github.com/containerd/errdefs v1.0.0 h1:tg5yIfIlQIrxYtu9ajqY42W3lpS19XqdxRQeEwYG8PI=

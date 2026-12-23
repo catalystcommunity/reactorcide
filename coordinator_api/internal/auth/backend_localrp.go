@@ -10,6 +10,7 @@ import (
 	"time"
 
 	localrp "github.com/catalystcommunity/linkkeys/sdks/local-rp/go"
+	"github.com/sirupsen/logrus"
 
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/config"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/secrets"
@@ -41,28 +42,38 @@ func NewLocalRPBackend(ctx context.Context, credStore CredentialStore, keys *sec
 	}
 
 	var identity *localrp.LocalRpKeyMaterial
+	newIdentity := localrp.GenerateLocalRpIdentityConfig{
+		AppName: config.LocalRPName,
+		Now:     time.Now(),
+	}
 
 	raw, err := LoadCredential(ctx, credStore, keys, models.AuthCredentialLocalRPIdentity)
 	switch {
 	case err == nil:
-		identity, err = localrp.LocalRpIdentityFromBytes(raw)
+		// A bundle from before the post-quantum SDK holds Ed25519/X25519
+		// keys, which LinkKeys refuses. The SDK makes a new identity for it;
+		// a bundle it cannot read is an error and is never replaced.
+		loaded, err := localrp.LoadLocalRpIdentity(raw, newIdentity)
 		if err != nil {
 			return nil, fmt.Errorf("auth: stored local-rp identity bundle is corrupt: %w", err)
 		}
+		identity = loaded.Identity
+		if loaded.ReplacedFingerprint != nil {
+			if err := storeLocalRPIdentity(ctx, credStore, keys, identity); err != nil {
+				return nil, err
+			}
+			logrus.WithFields(logrus.Fields{
+				"old_fingerprint": *loaded.ReplacedFingerprint,
+				"new_fingerprint": identity.Fingerprint,
+			}).Warn("auth: local-rp identity re-keyed to post-quantum keys; approve the new fingerprint at each LinkKeys domain (`linkkeys local-rp approve <fingerprint>`) and revoke the old one")
+		}
 	case errors.Is(err, store.ErrNotFound):
-		identity, err = localrp.GenerateLocalRpIdentity(localrp.GenerateLocalRpIdentityConfig{
-			AppName: config.LocalRPName,
-			Now:     time.Now(),
-		})
+		identity, err = localrp.GenerateLocalRpIdentity(newIdentity)
 		if err != nil {
 			return nil, fmt.Errorf("auth: generating local-rp identity: %w", err)
 		}
-		identityBytes, err := localrp.LocalRpIdentityToBytes(identity)
-		if err != nil {
-			return nil, fmt.Errorf("auth: encoding local-rp identity: %w", err)
-		}
-		if err := StoreCredential(ctx, credStore, keys, models.AuthCredentialLocalRPIdentity, identityBytes); err != nil {
-			return nil, fmt.Errorf("auth: persisting local-rp identity: %w", err)
+		if err := storeLocalRPIdentity(ctx, credStore, keys, identity); err != nil {
+			return nil, err
 		}
 	default:
 		return nil, fmt.Errorf("auth: loading local-rp identity: %w", err)
@@ -81,6 +92,17 @@ func NewLocalRPBackend(ctx context.Context, credStore CredentialStore, keys *sec
 		dns:      localrp.DefaultDNSResolver(),
 		now:      time.Now,
 	}, nil
+}
+
+func storeLocalRPIdentity(ctx context.Context, credStore CredentialStore, keys *secrets.MasterKeyManager, identity *localrp.LocalRpKeyMaterial) error {
+	identityBytes, err := localrp.LocalRpIdentityToBytes(identity)
+	if err != nil {
+		return fmt.Errorf("auth: encoding local-rp identity: %w", err)
+	}
+	if err := StoreCredential(ctx, credStore, keys, models.AuthCredentialLocalRPIdentity, identityBytes); err != nil {
+		return fmt.Errorf("auth: persisting local-rp identity: %w", err)
+	}
+	return nil
 }
 
 // Fingerprint returns this backend's local-RP identity fingerprint (the

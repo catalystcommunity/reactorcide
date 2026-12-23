@@ -56,6 +56,8 @@ func NewRouter() http.Handler {
 	// CSIL calls through the bridge.
 	mux.HandleFunc("GET /app/auth/config", webHandler.AuthConfig)
 	mux.HandleFunc("POST /app/auth/login", webHandler.LoginSubmit)
+	// LinkKeys posts the callback. GET stays for an IDP that still redirects.
+	mux.HandleFunc("POST /app/auth/callback", webHandler.AuthCallback)
 	mux.HandleFunc("GET /app/auth/callback", webHandler.AuthCallback)
 	mux.HandleFunc("POST /app/auth/logout", webHandler.Logout)
 	mux.HandleFunc("POST /app/auth/bootstrap", webHandler.BootstrapSubmit)

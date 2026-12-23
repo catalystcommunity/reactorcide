@@ -1,10 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,8 +22,8 @@ import (
 const defaultSessionTTL = 30 * 24 * time.Hour
 
 // LoginSubmit handles POST /app/auth/login (a native form post from the SPA's sign-in page): validates the identity selector,
-// calls Auth.BeginLogin, and redirects the browser to the coordinator's
-// returned redirect_url (an external LinkKeys IDP page, or a local-rp
+// calls Auth.BeginLogin, and sends the browser to the coordinator's
+// returned redirect_url with a form POST (an external LinkKeys IDP page, or a local-rp
 // equivalent). The generated BeginLoginRequest carries no callback URL —
 // the coordinator owns its own trusted callback destination so a browser
 // can't redirect a login token to an attacker-controlled URL — so nothing
@@ -61,13 +64,88 @@ func (h *WebHandler) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Stash the attempt token before leaving for the IDP. The IDP appends
+	page, err := loginHandoffPage(resp.RedirectUrl)
+	if err != nil {
+		// The error can hold the signed request, so it is not logged.
+		logrus.Warn("begin-login returned an unusable redirect URL")
+		h.redirectLoginError(w, r, "login did not return a usable redirect", identity)
+		return
+	}
+
+	// Stash the attempt token before leaving for the IDP. The IDP sends
 	// only `encrypted_token` to the callback URL, so this cookie is the sole
-	// way GET /app/auth/callback can present the other half that
+	// way /app/auth/callback can present the other half that
 	// complete-login requires. Never logged, never rendered.
 	h.setLoginAttemptCookie(w, resp.AttemptToken)
 
-	http.Redirect(w, r, resp.RedirectUrl, http.StatusFound)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(page)
+}
+
+var loginHandoffTemplate = template.Must(template.New("login-handoff").Parse(`<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Continue to sign in</title></head><body>
+<form id="login-handoff" method="post" action="{{.Action}}">
+{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}<button type="submit">Continue</button></form>
+<script>document.getElementById("login-handoff").submit();</script>
+</body></html>
+`))
+
+type loginHandoffField struct{ Name, Value string }
+
+// loginHandoffPage renders a page that posts redirectURL's query parameters
+// (signed_request and username) to the IDP as a form. A post-quantum signed
+// request is about 13 KB, which is too long for a URL on many proxies.
+func loginHandoffPage(redirectURL string) ([]byte, error) {
+	u, err := url.Parse(redirectURL)
+	if err != nil {
+		return nil, err
+	}
+	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil, errors.New("redirect URL is not an absolute http(s) URL")
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return nil, err
+	}
+	u.RawQuery = ""
+
+	names := make([]string, 0, len(query))
+	for name := range query {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var fields []loginHandoffField
+	for _, name := range names {
+		for _, value := range query[name] {
+			fields = append(fields, loginHandoffField{Name: name, Value: value})
+		}
+	}
+
+	var page bytes.Buffer
+	err = loginHandoffTemplate.Execute(&page, struct {
+		Action string
+		Fields []loginHandoffField
+	}{u.String(), fields})
+	return page.Bytes(), err
+}
+
+// maxCallbackBodyBytes bounds the callback form. The coordinator accepts an
+// encrypted_token of at most 64 KiB.
+const maxCallbackBodyBytes = 128 * 1024
+
+// callbackEncryptedToken reads encrypted_token from the form body of a POST
+// callback, or from the query of a GET callback.
+func callbackEncryptedToken(w http.ResponseWriter, r *http.Request) string {
+	if r.Method != http.MethodPost {
+		return r.URL.Query().Get("encrypted_token")
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxCallbackBodyBytes)
+	if err := r.ParseForm(); err != nil {
+		return ""
+	}
+	return r.PostForm.Get("encrypted_token")
 }
 
 // redirectLoginError sends the browser back to the SPA's sign-in route with
@@ -83,10 +161,10 @@ func (h *WebHandler) redirectLoginError(w http.ResponseWriter, r *http.Request, 
 	http.Redirect(w, r, "/app/signin?"+v.Encode(), http.StatusFound)
 }
 
-// AuthCallback handles GET /app/auth/callback: the browser lands here after
+// AuthCallback handles POST and GET /app/auth/callback: the browser lands here after
 // completing the external login flow, carrying the encrypted token the
 // IDP/local-rp minted. The matching attempt token comes from the cookie
-// LoginSubmit set — the IDP appends only `encrypted_token`, so it is never in
+// LoginSubmit set — the IDP sends only `encrypted_token`, so it is never in
 // the URL (an `attempt` query parameter is still honored for a caller that
 // supplies one deliberately, e.g. a test harness). Trading the pair for a
 // session token is Auth.CompleteLogin's job; success sets the session cookie
@@ -97,7 +175,7 @@ func (h *WebHandler) AuthCallback(w http.ResponseWriter, r *http.Request) {
 	if attempt == "" {
 		attempt = r.URL.Query().Get("attempt")
 	}
-	encryptedToken := r.URL.Query().Get("encrypted_token")
+	encryptedToken := callbackEncryptedToken(w, r)
 	if attempt == "" || encryptedToken == "" {
 		// The attempt is single-use and may simply have expired mid-login;
 		// clear it so a retry starts from a clean slate.

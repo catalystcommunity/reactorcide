@@ -137,18 +137,13 @@ func (s *AuthService) BeginLogin(ctx context.Context, req csilapi.BeginLoginRequ
 	}, nil
 }
 
-// arrivedURLFor synthesizes a minimal URL carrying only the
+// arrivedURLFor rebuilds the URL the callback arrived at, with the
 // "encrypted_token" query parameter LoginBackend.CompleteLogin extracts.
-// CompleteLoginRequest carries the already-extracted encrypted token
-// directly (the webapp's callback route parses the real arrived URL), not
-// a full URL, so this reconstructs just enough of one for the backend's
-// extractEncryptedToken helper.
-func arrivedURLFor(encryptedToken string) string {
-	u := url.URL{Path: "/auth/callback"}
-	q := u.Query()
-	q.Set("encrypted_token", encryptedToken)
-	u.RawQuery = q.Encode()
-	return u.String()
+// CompleteLoginRequest carries only the token. The base must be the exact
+// callback URL BeginLogin sent: the local-rp SDK compares it with the
+// callback URL that the IDP signed.
+func arrivedURLFor(callback, encryptedToken string) string {
+	return callback + "?" + url.Values{"encrypted_token": {encryptedToken}}.Encode()
 }
 
 // buildAuthenticatedIdentity loads the auth identity + role assignments for
@@ -202,7 +197,12 @@ func (s *AuthService) CompleteLogin(ctx context.Context, req csilapi.CompleteLog
 		return csilapi.CompleteLoginResponse{}, err
 	}
 
-	token, user, err := s.deps.LoginService.FinishLogin(ctx, req.AttemptToken, arrivedURLFor(req.EncryptedToken))
+	cb, err := callbackURL()
+	if err != nil {
+		return csilapi.CompleteLoginResponse{}, NewServiceError("internal", "login is not fully configured on this server")
+	}
+
+	token, user, err := s.deps.LoginService.FinishLogin(ctx, req.AttemptToken, arrivedURLFor(cb, req.EncryptedToken))
 	if err != nil {
 		return csilapi.CompleteLoginResponse{}, mapLoginErr("completing", err)
 	}
