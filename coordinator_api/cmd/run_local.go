@@ -43,6 +43,10 @@ func applyLocalJobResources(spec *worker.JobSpec) (string, error) {
 	}
 	spec.CPULimit = cpuLimit
 	spec.MemoryLimit = memoryLimit
+	// The scratch directories are made later; an error is shown before the run.
+	if _, err := resources.ParseMemoryScratch(spec.Resources); err != nil {
+		return "", err
+	}
 	return cpuRequest, nil
 }
 
@@ -670,6 +674,17 @@ func runLocalAction(ctx *cli.Context) error {
 	}
 
 	// Execute the job
+	scratch, err := resources.ParseMemoryScratch(spec.Resources)
+	if err != nil {
+		return fmt.Errorf("invalid job resources: %w", err)
+	}
+	scratchLines, err := worker.PrepareMemoryScratch(runner, jobConfig, scratch, func(dir string) error { return makeWritableFor(dir, uid, gid) })
+	if err != nil {
+		return err
+	}
+	for _, line := range scratchLines {
+		fmt.Fprintln(os.Stderr, line)
+	}
 	runErr := executeLocalJob(context.Background(), runner, jobConfig, masker)
 	if resultDir := strings.TrimSpace(ctx.String("result-dir")); resultDir != "" {
 		if err := collectLocalJobResult(tempWorkspace, resultDir); err != nil && runErr == nil {

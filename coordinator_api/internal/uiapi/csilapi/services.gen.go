@@ -77,6 +77,7 @@ type ReactorcideUi interface {
 	DeleteWorkerClass(ctx context.Context, req DeleteWorkerClassRequest) (DeleteWorkerClassResponse, error)
 	SetWorkerClassPool(ctx context.Context, req SetWorkerClassPoolRequest) (SetWorkerClassPoolResponse, error)
 	PrCommand(ctx context.Context, req PrCommandRequest) (PrCommandResponse, error)
+	GetPrCommand(ctx context.Context, req GetPrCommandRequest) (GetPrCommandResponse, error)
 	GetPrApprovals(ctx context.Context, req GetPrApprovalsRequest) (GetPrApprovalsResponse, error)
 	GetCiTrustSettings(ctx context.Context, req GetCiTrustSettingsRequest) (GetCiTrustSettingsResponse, error)
 	PutCiTrustSettings(ctx context.Context, req PutCiTrustSettingsRequest) (PutCiTrustSettingsResponse, error)

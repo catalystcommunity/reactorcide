@@ -39,6 +39,8 @@ type WebhookHandler struct {
 	statusUpdater  vcs.JobStatusUpdaterInterface // optional: used to refresh comments for in-flight jobs on merge
 	githubApps     githubAppWebhooks             // optional: GitHub App deliveries (github_app_webhook.go)
 	logger         *logrus.Logger
+	reviews        reviewsFlights    // running required reviews evaluations (pr_command_runs.go)
+	changed        changedPathsCache // changed files of recent pull request revisions
 }
 
 // NewWebhookHandler creates a new webhook handler
@@ -703,7 +705,10 @@ func (h *WebhookHandler) processReview(ctx context.Context, event *vcs.WebhookEv
 }
 
 func (h *WebhookHandler) executeProviderCommand(ctx context.Context, request approvals.Request) error {
-	result, err := h.Execute(ctx, request)
+	result, err := h.executeFromProvider(ctx, request)
+	// The provider can stop waiting; the reply must still go out.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandReplyTimeout)
+	defer cancel()
 	fields := logrus.Fields{"pr_number": request.PRNumber, "command": request.Command.Name, "login": request.Login}
 	if request.Channel == models.CIApprovalChannelComment {
 		// A comment gets a short reply when the command was refused, and

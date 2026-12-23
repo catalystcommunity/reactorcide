@@ -280,7 +280,33 @@ PrCommandResponse = {
     ;; "re-evaluate", "rerun", "retry", "reviews", or empty.
     ? effect: text,
     message: text,
-    recorded: [* CiApprovalAction]
+    recorded: [* CiApprovalAction],
+    ;; The ID of this run of the command, for get-pr-command.
+    ? command_id: text,
+    ;; True when the command did not end in the time that this request can
+    ;; wait. Call get-pr-command with command_id to get the result.
+    ? pending: bool,
+    ;; The IDs of the new jobs of a retry.
+    ? retried_jobs: [* text]
+}
+;;; Reads one run of a pull request command. The result can be read for 30
+;;; days.
+GetPrCommandRequest = {
+    project_id: text,
+    command_id: text
+}
+GetPrCommandResponse = {
+    command_id: text,
+    ;; "running", "done", "failed", or "interrupted" (the coordinator stopped
+    ;; before the command ended).
+    state: text,
+    ;; For failed: the code that pr-command would give, for example
+    ;; "forbidden".
+    ? error_code: text,
+    ? effect: text,
+    message: text,
+    recorded: [* CiApprovalAction],
+    ? retried_jobs: [* text]
 }
 
 RequiredReviewState = {
@@ -304,7 +330,11 @@ GetPrApprovalsResponse = {
     ;; The "Reactorcide Reviews" state: success or pending. Empty when the
     ;; project needs no review.
     ? reviews_state: text,
-    ? reviews_summary: text
+    ? reviews_summary: text,
+    ;; True while the coordinator still reads the changed files of a large
+    ;; pull request. reviews is empty then, and head_sha can be empty. Call
+    ;; the operation again after a short time.
+    ? pending: bool
 }
 
 ;;; A review a pull request needs before it can merge. The ID is also the
@@ -3983,6 +4013,7 @@ service ReactorcideUi {
     delete-worker-class: DeleteWorkerClassRequest -> DeleteWorkerClassResponse / ServiceError,
     set-worker-class-pool: SetWorkerClassPoolRequest -> SetWorkerClassPoolResponse / ServiceError,
     pr-command: PrCommandRequest -> PrCommandResponse / ServiceError,
+    get-pr-command: GetPrCommandRequest -> GetPrCommandResponse / ServiceError,
     get-pr-approvals: GetPrApprovalsRequest -> GetPrApprovalsResponse / ServiceError,
     get-ci-trust-settings: GetCiTrustSettingsRequest -> GetCiTrustSettingsResponse / ServiceError,
     put-ci-trust-settings: PutCiTrustSettingsRequest -> PutCiTrustSettingsResponse / ServiceError,

@@ -58,7 +58,7 @@ func (h *WebhookHandler) evaluateHeadReviews(ctx context.Context, project *model
 		lister, ok := target.Client.(vcs.PRFileLister)
 		var listErr error
 		if ok {
-			changed, listErr = lister.ListPRFiles(ctx, target.Repo, pr)
+			changed, listErr = h.changedPaths(ctx, lister, target)
 		}
 		if errors.Is(listErr, vcs.ErrVCSStarReviewRevisionChanged) {
 			return nil, listErr
@@ -198,10 +198,17 @@ func (h *WebhookHandler) publishReviewsStatus(ctx context.Context, project *mode
 // HeadReviews returns the required-review state of the current head, for the
 // API and the UI. Reviews is nil when the project needs no review.
 func (h *WebhookHandler) HeadReviews(ctx context.Context, project *models.Project, prNumber int) (*approvals.HeadReviews, error) {
+	return h.headReviews(ctx, project, prNumber, func(string) {})
+}
+
+// headReviews is HeadReviews. onHead gets the head SHA as soon as it is known,
+// which is before the changed files are.
+func (h *WebhookHandler) headReviews(ctx context.Context, project *models.Project, prNumber int, onHead func(sha string)) (*approvals.HeadReviews, error) {
 	target, err := h.loadPRTarget(ctx, project, prNumber)
 	if err != nil {
 		return nil, err
 	}
+	onHead(target.PR.HeadSHA)
 	reviews, err := h.evaluateHeadReviews(ctx, project, target)
 	if err != nil {
 		return nil, err

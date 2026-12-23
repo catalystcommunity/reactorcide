@@ -1391,6 +1391,27 @@ func (c *ReactorcideUiClient) PrCommand(ctx context.Context, req PrCommandReques
 	return value, nil
 }
 
+func (c *ReactorcideUiClient) GetPrCommand(ctx context.Context, req GetPrCommandRequest) (GetPrCommandResponse, error) {
+	var csilZero GetPrCommandResponse
+	csilReq, csilErr := EncodeGetPrCommandRequest(req)
+	if csilErr != nil {
+		return csilZero, &RPCEncodeError{csilErr}
+	}
+	csilReply, csilErr := c.transport.CallReply(ctx, "ReactorcideUi", "get-pr-command", csilReq)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	csilResp, csilErr := ResolveRPCReply("ReactorcideUi", "get-pr-command", csilReply.Variant, csilReply.Payload)
+	if csilErr != nil {
+		return csilZero, csilErr
+	}
+	value, err := DecodeGetPrCommandResponse(csilResp)
+	if err != nil {
+		return csilZero, &RPCDecodeError{err}
+	}
+	return value, nil
+}
+
 func (c *ReactorcideUiClient) GetPrApprovals(ctx context.Context, req GetPrApprovalsRequest) (GetPrApprovalsResponse, error) {
 	var csilZero GetPrApprovalsResponse
 	csilReq, csilErr := EncodeGetPrApprovalsRequest(req)

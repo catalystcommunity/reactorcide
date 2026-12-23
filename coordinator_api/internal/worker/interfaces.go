@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/jobtelemetry"
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/resources"
 )
 
 // JobRunner defines the interface for container runtime backends This
@@ -240,6 +241,9 @@ type JobConfig struct {
 	StorageRequest string
 	StorageLimit   string
 	MemoryLimit    string // e.g., "512Mi" or "4Gi"
+	// MemoryScratch are the scratch directories to put in memory. Only a
+	// MemoryScratchRunner gets them; see PrepareMemoryScratch.
+	MemoryScratch []resources.MemoryScratch
 
 	// Job metadata (for labeling/tagging)
 	JobID     string

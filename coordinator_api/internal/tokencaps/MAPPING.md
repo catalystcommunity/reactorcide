@@ -46,7 +46,7 @@ the full table in `docs/ui-auth.md` ("Sessions and API tokens").
 | `jobs:read`, `workflows:read` | `list-jobs`, `list-workflows`, and reads of private jobs and workflows, in the organizations of the token |
 | `jobs:cancel` | `cancel-job`, `kill-job`; `workflows:control` also gives `cancel-job` and `cancel-workflow` |
 | `jobs:retry` | `retry-job`, `retry-workflow`, `retry-unsuccessful-jobs`, `rerun-workflow`, and `start-run` (with `jobs:submit`); `workflows:control` also gives them |
-| `workflows:control` | `pr-command` (as REST `POST /api/v1/approvals`), and the cancel and retry operations above |
+| `workflows:control` | `pr-command` and `get-pr-command` (as REST `/api/v1/approvals`), and the cancel and retry operations above |
 | `policies:manage` (more) | CI policy (`get-ci-policy`, `put-ci-policy`, `delete-ci-policy`), reporting and path acceptance changes, required set approvals |
 | `projects:read` (more) | Required set, reporting, and flaky test reads |
 | `projects:manage` (more) | `quarantine-test`, `unquarantine-test` |

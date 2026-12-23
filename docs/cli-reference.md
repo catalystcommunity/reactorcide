@@ -809,7 +809,10 @@ Use `reactorcide approvals COMMAND --project PROJECT --pr N` to control a
 pull request head. The commands are `approve-ci`, `override-ci`, `accept`
 (with an optional `--label`), `revoke`, `retry`, and `rerun`. Use
 `reactorcide approvals show` to see the approval actions and the required
-reviews of the current head. Add `--head-sha SHA` to refuse a command when the
+reviews of the current head. When the coordinator is busy, the CLI waits for
+the result (`--wait`, default 10 minutes). Use
+`reactorcide approvals result --project PROJECT COMMAND_ID` to read the
+result of an earlier command. Add `--head-sha SHA` to refuse a command when the
 head changed. The CLI needs a user API token, the admin token, a wide token
 of a no-login instance, or a service principal token from
 `principals tokens create` (or a federation exchange) with

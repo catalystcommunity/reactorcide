@@ -372,7 +372,7 @@ For an API token, the coordinator applies three checks:
 | Alert rules | `organizations:manage` (organization rule), `projects:manage` (project rule); `projects:read` to see organization rules |
 | CI trust settings | `policies:manage` (and the role) |
 | CI policy: `get-ci-policy`, `put-ci-policy`, `delete-ci-policy` | `policies:manage` |
-| `pr-command` | `workflows:control` for the organization of the project. The person is the user of a session or a user token, or the service principal of a service principal token. Also the admin token and wide tokens, in every auth mode (see [No-login instances](#no-login-instances-single-admin)). The subject rules of the command then decide. |
+| `pr-command`, `get-pr-command` | `workflows:control` for the organization of the project. The person is the user of a session or a user token, or the service principal of a service principal token. Also the admin token and wide tokens, in every auth mode (see [No-login instances](#no-login-instances-single-admin)). The subject rules of the command then decide. |
 | `cancel-job`, `cancel-workflow` | `jobs:cancel` or `workflows:control` |
 | `kill-job` | `jobs:cancel` |
 | `retry-job`, `retry-workflow`, `retry-unsuccessful-jobs`, `rerun-workflow` | `jobs:retry` or `workflows:control` |

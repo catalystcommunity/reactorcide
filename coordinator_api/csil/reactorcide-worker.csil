@@ -204,7 +204,18 @@ Resources = {
     ;; when the job sets none. Kubernetes applies it as ephemeral-storage;
     ;; Docker and containerd do not enforce it.
     ? storage_request: text,
-    ? storage_limit: text
+    ? storage_limit: text,
+    ;; Scratch directories in memory. The job memory_limit includes them.
+    ;; Kubernetes mounts a tmpfs; other runners use disk and say so in the
+    ;; job log.
+    ? memory_scratch: [* MemoryScratch]
+}
+
+;;; MemoryScratch is one memory-backed scratch directory: the absolute path
+;;; in the job container and the size, in the memory grammar ("12Gi").
+MemoryScratch = {
+    path: text,
+    size: text
 }
 
 ;;; VCSAuth is a resolved git-checkout credential for a leased job's source

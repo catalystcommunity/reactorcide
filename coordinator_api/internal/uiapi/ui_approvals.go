@@ -116,17 +116,81 @@ func (s *UiService) PrCommand(ctx context.Context, req csilapi.PrCommandRequest)
 	if req.HeadSha != nil {
 		request.HeadSHA = strings.TrimSpace(*req.HeadSha)
 	}
-	result, err := s.deps.Approvals.Execute(ctx, request)
+	runner, ok := s.deps.Approvals.(approvals.Runner)
+	if !ok {
+		result, err := s.deps.Approvals.Execute(ctx, request)
+		if err != nil {
+			return csilapi.PrCommandResponse{}, mapApprovalErr(err)
+		}
+		return commandResultToWire(result), nil
+	}
+	// The gateway stops a slow request, so the command runs on its own. This
+	// request waits for the result only as long as the gateway allows.
+	run, err := runner.StartCommand(ctx, request, approvals.InlineWait)
 	if err != nil {
-		return csilapi.PrCommandResponse{}, mapApprovalErr(err)
+		return csilapi.PrCommandResponse{}, NewServiceError("internal", "the command could not be started")
 	}
-	response := csilapi.PrCommandResponse{Message: result.Message, Recorded: []csilapi.CiApprovalAction{}}
-	if result.Effect != "" {
-		effect := result.Effect
-		response.Effect = &effect
+	if run.Err != nil {
+		return csilapi.PrCommandResponse{}, mapApprovalErr(run.Err)
 	}
+	response := commandResultToWire(run.Result)
+	response.CommandId = optionalText(run.ID)
+	switch run.State {
+	case models.PRCommandRunRunning:
+		pending := true
+		response.Pending = &pending
+		response.Message = approvals.PendingMessage(run.ID)
+	case models.PRCommandRunInterrupted:
+		return csilapi.PrCommandResponse{}, NewServiceError("unavailable", approvals.InterruptedMessage)
+	}
+	return response, nil
+}
+
+func commandResultToWire(result approvals.Result) csilapi.PrCommandResponse {
+	response := csilapi.PrCommandResponse{Message: result.Message, Effect: optionalText(result.Effect),
+		Recorded: []csilapi.CiApprovalAction{}, RetriedJobs: result.RetriedJobs}
 	for _, action := range result.Recorded {
 		response.Recorded = append(response.Recorded, approvalActionToWire(action))
+	}
+	return response
+}
+
+// GetPrCommand returns one run of a pull request command: its state and, when
+// it ended, its result. It needs the same access as PrCommand.
+func (s *UiService) GetPrCommand(ctx context.Context, req csilapi.GetPrCommandRequest) (csilapi.GetPrCommandResponse, error) {
+	ctx, id, _, authErr := s.deps.requireManagementIdentity(ctx)
+	if authErr != nil {
+		return csilapi.GetPrCommandResponse{}, authErr
+	}
+	project, err := s.visibleProject(ctx, id, req.ProjectId)
+	if err != nil {
+		return csilapi.GetPrCommandResponse{}, err
+	}
+	orgID := project.OwnershipOrgID()
+	if err := requireTokenGrant(id, &orgID, tokencaps.WorkflowsControl); err != nil {
+		return csilapi.GetPrCommandResponse{}, err
+	}
+	if err := requireNonEmpty("command_id", req.CommandId, 64); err != nil {
+		return csilapi.GetPrCommandResponse{}, err
+	}
+	runner, ok := s.deps.Approvals.(approvals.Runner)
+	if !ok {
+		return csilapi.GetPrCommandResponse{}, NewServiceError("unavailable", "pull request commands are not available")
+	}
+	run, err := runner.CommandRun(ctx, project, strings.TrimSpace(req.CommandId))
+	if err != nil {
+		return csilapi.GetPrCommandResponse{}, mapStoreErr(err, "command not found")
+	}
+	result := commandResultToWire(run.Result)
+	response := csilapi.GetPrCommandResponse{CommandId: run.ID, State: run.State, Effect: result.Effect,
+		Message: result.Message, Recorded: result.Recorded, RetriedJobs: result.RetriedJobs}
+	switch {
+	case run.State == models.PRCommandRunRunning:
+		response.Message = approvals.PendingMessage(run.ID)
+	case run.State == models.PRCommandRunInterrupted:
+		response.Message = approvals.InterruptedMessage
+	case run.Err != nil:
+		response.ErrorCode, response.Message = optionalText(approvals.ErrorCode(run.Err)), run.Err.Error()
 	}
 	return response, nil
 }
@@ -161,7 +225,13 @@ func (s *UiService) GetPrApprovals(ctx context.Context, req csilapi.GetPrApprova
 	if s.deps.Approvals == nil {
 		return csilapi.GetPrApprovalsResponse{}, NewServiceError("unavailable", "pull request approvals are not available")
 	}
-	reviews, err := s.deps.Approvals.HeadReviews(ctx, project, int(req.PrNumber))
+	var reviews *approvals.HeadReviews
+	pending := false
+	if runner, ok := s.deps.Approvals.(approvals.Runner); ok {
+		reviews, pending, err = runner.HeadReviewsWithin(ctx, project, int(req.PrNumber), approvals.InlineWait)
+	} else {
+		reviews, err = s.deps.Approvals.HeadReviews(ctx, project, int(req.PrNumber))
+	}
 	if err != nil {
 		return csilapi.GetPrApprovalsResponse{}, NewServiceError("unavailable", "could not read the pull request: "+err.Error())
 	}
@@ -183,6 +253,12 @@ func (s *UiService) GetPrApprovals(ctx context.Context, req csilapi.GetPrApprova
 			state.Description = &description
 		}
 		response.Reviews = append(response.Reviews, state)
+	}
+	if pending {
+		// A client that does not know pending must not read this as "no
+		// review is necessary".
+		state, summary := "pending", "The coordinator is reading the changed files. Try again in a few seconds."
+		response.Pending, response.ReviewsState, response.ReviewsSummary = &pending, &state, &summary
 	}
 	if reviews.State != "" {
 		value, summary := reviews.State, reviews.Summary

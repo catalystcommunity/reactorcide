@@ -3738,14 +3738,23 @@ func csilEncPrCommandResponse(csilV PrCommandResponse, csilDepth int) (cborValue
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 3)
+	csilEntries := make(cborMap, 0, 6)
 	if csilV.Effect != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("effect"), cborText((*csilV.Effect))})
 	}
 	csilEntries = append(csilEntries, cborEntry{cborText("message"), cborText(csilV.Message)})
+	if csilV.Pending != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("pending"), cborBool((*csilV.Pending))})
+	}
 	csilEntries = append(csilEntries, cborEntry{cborText("recorded"), csilE.val(cborEncArray(csilV.Recorded, func(csilElem CiApprovalAction) (cborValue, error) {
 		return csilEncCiApprovalAction(csilElem, csilDepth+1)
 	}))})
+	if csilV.CommandId != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("command_id"), cborText((*csilV.CommandId))})
+	}
+	if csilV.RetriedJobs != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("retried_jobs"), csilE.val(cborEncArray(csilV.RetriedJobs, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	}
 	return csilE.result(csilEntries)
 }
 
@@ -3781,6 +3790,27 @@ func csilDecPrCommandResponse(csilRoot cborValue) (PrCommandResponse, error) {
 		}
 		csilOut.Recorded = csilVal
 	}
+	if csilField, csilOk := cborMapGet(csilRoot, "command_id"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CommandId = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "pending"); csilOk {
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Pending = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "retried_jobs"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RetriedJobs = csilVal
+	}
 	return csilOut, nil
 }
 
@@ -3797,6 +3827,171 @@ func DecodePrCommandResponse(csilData []byte) (PrCommandResponse, error) {
 		return csilZero, csilErr
 	}
 	return csilDecPrCommandResponse(csilRoot)
+}
+
+// csilEncGetPrCommandRequest builds the canonical CBOR value tree for a GetPrCommandRequest.
+func csilEncGetPrCommandRequest(csilV GetPrCommandRequest, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("command_id"), cborText(csilV.CommandId)})
+	csilEntries = append(csilEntries, cborEntry{cborText("project_id"), cborText(csilV.ProjectId)})
+	return csilEntries, nil
+}
+
+// csilDecGetPrCommandRequest reconstructs a GetPrCommandRequest from a decoded CBOR value tree.
+func csilDecGetPrCommandRequest(csilRoot cborValue) (GetPrCommandRequest, error) {
+	var csilOut GetPrCommandRequest
+	{
+		csilField, csilErr := cborRequire(csilRoot, "project_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ProjectId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "command_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CommandId = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeGetPrCommandRequest encodes a GetPrCommandRequest to canonical CSIL CBOR bytes.
+func EncodeGetPrCommandRequest(csilV GetPrCommandRequest) ([]byte, error) {
+	return cborEncodeE(csilEncGetPrCommandRequest(csilV, 0))
+}
+
+// DecodeGetPrCommandRequest decodes canonical CSIL CBOR bytes into a GetPrCommandRequest.
+func DecodeGetPrCommandRequest(csilData []byte) (GetPrCommandRequest, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero GetPrCommandRequest
+		return csilZero, csilErr
+	}
+	return csilDecGetPrCommandRequest(csilRoot)
+}
+
+// csilEncGetPrCommandResponse builds the canonical CBOR value tree for a GetPrCommandResponse.
+func csilEncGetPrCommandResponse(csilV GetPrCommandResponse, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 7)
+	csilEntries = append(csilEntries, cborEntry{cborText("state"), cborText(csilV.State)})
+	if csilV.Effect != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("effect"), cborText((*csilV.Effect))})
+	}
+	csilEntries = append(csilEntries, cborEntry{cborText("message"), cborText(csilV.Message)})
+	csilEntries = append(csilEntries, cborEntry{cborText("recorded"), csilE.val(cborEncArray(csilV.Recorded, func(csilElem CiApprovalAction) (cborValue, error) {
+		return csilEncCiApprovalAction(csilElem, csilDepth+1)
+	}))})
+	csilEntries = append(csilEntries, cborEntry{cborText("command_id"), cborText(csilV.CommandId)})
+	if csilV.ErrorCode != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("error_code"), cborText((*csilV.ErrorCode))})
+	}
+	if csilV.RetriedJobs != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("retried_jobs"), csilE.val(cborEncArray(csilV.RetriedJobs, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	}
+	return csilE.result(csilEntries)
+}
+
+// csilDecGetPrCommandResponse reconstructs a GetPrCommandResponse from a decoded CBOR value tree.
+func csilDecGetPrCommandResponse(csilRoot cborValue) (GetPrCommandResponse, error) {
+	var csilOut GetPrCommandResponse
+	{
+		csilField, csilErr := cborRequire(csilRoot, "command_id")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.CommandId = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "state")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.State = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "error_code"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.ErrorCode = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "effect"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Effect = &csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "message")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Message = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "recorded")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (func(csilV cborValue) ([]CiApprovalAction, error) { return cborDecArray(csilV, csilDecCiApprovalAction) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Recorded = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "retried_jobs"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.RetriedJobs = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeGetPrCommandResponse encodes a GetPrCommandResponse to canonical CSIL CBOR bytes.
+func EncodeGetPrCommandResponse(csilV GetPrCommandResponse) ([]byte, error) {
+	return cborEncodeE(csilEncGetPrCommandResponse(csilV, 0))
+}
+
+// DecodeGetPrCommandResponse decodes canonical CSIL CBOR bytes into a GetPrCommandResponse.
+func DecodeGetPrCommandResponse(csilData []byte) (GetPrCommandResponse, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero GetPrCommandResponse
+		return csilZero, csilErr
+	}
+	return csilDecGetPrCommandResponse(csilRoot)
 }
 
 // csilEncRequiredReviewState builds the canonical CBOR value tree for a RequiredReviewState.
@@ -3984,10 +4179,13 @@ func csilEncGetPrApprovalsResponse(csilV GetPrApprovalsResponse, csilDepth int) 
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 5)
+	csilEntries := make(cborMap, 0, 6)
 	csilEntries = append(csilEntries, cborEntry{cborText("actions"), csilE.val(cborEncArray(csilV.Actions, func(csilElem CiApprovalAction) (cborValue, error) {
 		return csilEncCiApprovalAction(csilElem, csilDepth+1)
 	}))})
+	if csilV.Pending != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("pending"), cborBool((*csilV.Pending))})
+	}
 	csilEntries = append(csilEntries, cborEntry{cborText("reviews"), csilE.val(cborEncArray(csilV.Reviews, func(csilElem RequiredReviewState) (cborValue, error) {
 		return csilEncRequiredReviewState(csilElem, csilDepth+1)
 	}))})
@@ -4052,6 +4250,13 @@ func csilDecGetPrApprovalsResponse(csilRoot cborValue) (GetPrApprovalsResponse, 
 			return csilOut, csilErr
 		}
 		csilOut.ReviewsSummary = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "pending"); csilOk {
+		csilVal, csilErr := (cborAsBool)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Pending = &csilVal
 	}
 	return csilOut, nil
 }
@@ -41747,6 +41952,25 @@ func EncodeReactorcideUiPrCommandReply(value PrCommandResponse, err error) (stri
 	return "", nil, err
 }
 
+func EncodeReactorcideUiGetPrCommandReply(value GetPrCommandResponse, err error) (string, []byte, error) {
+	if err == nil {
+		payload, encErr := EncodeGetPrCommandResponse(value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "GetPrCommandResponse", payload, nil
+	}
+	var refusal1 *RPCApplicationError[ServiceError]
+	if errors.As(err, &refusal1) && refusal1 != nil {
+		payload, encErr := EncodeServiceError(refusal1.Value)
+		if encErr != nil {
+			return "", nil, &RPCEncodeError{encErr}
+		}
+		return "ServiceError", payload, nil
+	}
+	return "", nil, err
+}
+
 func EncodeReactorcideUiGetPrApprovalsReply(value GetPrApprovalsResponse, err error) (string, []byte, error) {
 	if err == nil {
 		payload, encErr := EncodeGetPrApprovalsResponse(value)
@@ -45330,6 +45554,22 @@ func ResolveRPCReply(service, op string, variant *string, payload []byte) ([]byt
 		}
 		switch *variant {
 		case "PrCommandResponse":
+			return payload, nil
+		case "ServiceError":
+			value, err := DecodeServiceError(payload)
+			if err != nil {
+				return nil, &RPCDecodeError{err}
+			}
+			return nil, &RPCApplicationError[ServiceError]{Value: value}
+		default:
+			return nil, &RPCDecodeError{fmt.Errorf("unknown RPC reply variant %q", *variant)}
+		}
+	case service == "ReactorcideUi" && op == "get-pr-command":
+		if variant == nil {
+			return nil, &RPCDecodeError{fmt.Errorf("missing RPC reply variant")}
+		}
+		switch *variant {
+		case "GetPrCommandResponse":
 			return payload, nil
 		case "ServiceError":
 			value, err := DecodeServiceError(payload)

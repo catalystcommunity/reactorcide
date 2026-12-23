@@ -1665,17 +1665,21 @@ func csilEncResources(csilV Resources, csilDepth int) (cborValue, error) {
 	if csilDepth > csilRtEncDepthLimit {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
-	csilEntries := make(cborMap, 0, 5)
+	var csilE csilRtEncErr
+	csilEntries := make(cborMap, 0, 6)
 	csilEntries = append(csilEntries, cborEntry{cborText("cpu_limit"), cborText(csilV.CpuLimit)})
 	csilEntries = append(csilEntries, cborEntry{cborText("cpu_request"), cborText(csilV.CpuRequest)})
 	csilEntries = append(csilEntries, cborEntry{cborText("memory_limit"), cborText(csilV.MemoryLimit)})
 	if csilV.StorageLimit != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("storage_limit"), cborText((*csilV.StorageLimit))})
 	}
+	if csilV.MemoryScratch != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("memory_scratch"), csilE.val(cborEncArray(csilV.MemoryScratch, func(csilElem MemoryScratch) (cborValue, error) { return csilEncMemoryScratch(csilElem, csilDepth+1) }))})
+	}
 	if csilV.StorageRequest != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("storage_request"), cborText((*csilV.StorageRequest))})
 	}
-	return csilEntries, nil
+	return csilE.result(csilEntries)
 }
 
 // csilDecResources reconstructs a Resources from a decoded CBOR value tree.
@@ -1728,6 +1732,13 @@ func csilDecResources(csilRoot cborValue) (Resources, error) {
 		}
 		csilOut.StorageLimit = &csilVal
 	}
+	if csilField, csilOk := cborMapGet(csilRoot, "memory_scratch"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) ([]MemoryScratch, error) { return cborDecArray(csilV, csilDecMemoryScratch) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.MemoryScratch = csilVal
+	}
 	return csilOut, nil
 }
 
@@ -1744,6 +1755,60 @@ func DecodeResources(csilData []byte) (Resources, error) {
 		return csilZero, csilErr
 	}
 	return csilDecResources(csilRoot)
+}
+
+// csilEncMemoryScratch builds the canonical CBOR value tree for a MemoryScratch.
+func csilEncMemoryScratch(csilV MemoryScratch, csilDepth int) (cborValue, error) {
+	if csilDepth > csilRtEncDepthLimit {
+		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
+	}
+	csilEntries := make(cborMap, 0, 2)
+	csilEntries = append(csilEntries, cborEntry{cborText("path"), cborText(csilV.Path)})
+	csilEntries = append(csilEntries, cborEntry{cborText("size"), cborText(csilV.Size)})
+	return csilEntries, nil
+}
+
+// csilDecMemoryScratch reconstructs a MemoryScratch from a decoded CBOR value tree.
+func csilDecMemoryScratch(csilRoot cborValue) (MemoryScratch, error) {
+	var csilOut MemoryScratch
+	{
+		csilField, csilErr := cborRequire(csilRoot, "path")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Path = csilVal
+	}
+	{
+		csilField, csilErr := cborRequire(csilRoot, "size")
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Size = csilVal
+	}
+	return csilOut, nil
+}
+
+// EncodeMemoryScratch encodes a MemoryScratch to canonical CSIL CBOR bytes.
+func EncodeMemoryScratch(csilV MemoryScratch) ([]byte, error) {
+	return cborEncodeE(csilEncMemoryScratch(csilV, 0))
+}
+
+// DecodeMemoryScratch decodes canonical CSIL CBOR bytes into a MemoryScratch.
+func DecodeMemoryScratch(csilData []byte) (MemoryScratch, error) {
+	csilRoot, csilErr := cborDecode(csilData)
+	if csilErr != nil {
+		var csilZero MemoryScratch
+		return csilZero, csilErr
+	}
+	return csilDecMemoryScratch(csilRoot)
 }
 
 // csilEncVCSAuth builds the canonical CBOR value tree for a VCSAuth.

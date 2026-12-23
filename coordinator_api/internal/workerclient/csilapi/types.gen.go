@@ -109,11 +109,18 @@ type EnvVar struct {
 
 // Resources represents a structured data type
 type Resources struct {
-	CpuRequest     string  `json:"cpu_request" yaml:"cpu_request"`
-	CpuLimit       string  `json:"cpu_limit" yaml:"cpu_limit"`
-	MemoryLimit    string  `json:"memory_limit" yaml:"memory_limit"`
-	StorageRequest *string `json:"storage_request,omitempty" yaml:"storage_request,omitempty"`
-	StorageLimit   *string `json:"storage_limit,omitempty" yaml:"storage_limit,omitempty"`
+	CpuRequest     string          `json:"cpu_request" yaml:"cpu_request"`
+	CpuLimit       string          `json:"cpu_limit" yaml:"cpu_limit"`
+	MemoryLimit    string          `json:"memory_limit" yaml:"memory_limit"`
+	StorageRequest *string         `json:"storage_request,omitempty" yaml:"storage_request,omitempty"`
+	StorageLimit   *string         `json:"storage_limit,omitempty" yaml:"storage_limit,omitempty"`
+	MemoryScratch  []MemoryScratch `json:"memory_scratch,omitempty" yaml:"memory_scratch,omitempty"`
+}
+
+// MemoryScratch represents a structured data type
+type MemoryScratch struct {
+	Path string `json:"path" yaml:"path"`
+	Size string `json:"size" yaml:"size"`
 }
 
 // VCSAuth represents a structured data type
