@@ -526,15 +526,14 @@ func (u *JobStatusUpdater) worstCommitPeer(ctx context.Context, eventID string, 
 // shows.
 func commitPeerDescription(peer *models.CIEvent) string {
 	source := "push"
+	if tag, ok := strings.CutPrefix(peer.Ref, "refs/tags/"); ok {
+		source = "tag " + tag
+	}
 	if peer.PRNumber != nil && *peer.PRNumber > 0 {
 		source = fmt.Sprintf("pull request #%d", *peer.PRNumber)
 		if peer.EventType == string(EventPullRequestMerged) {
 			source = fmt.Sprintf("merge of pull request #%d", *peer.PRNumber)
 		}
 	}
-	description := fmt.Sprintf("%s: %s", source, peer.ChecksDescription)
-	if len(description) > 140 {
-		description = description[:137] + "..."
-	}
-	return description
+	return truncateWorkflowDescription(fmt.Sprintf("%s: %s", source, peer.ChecksDescription), maxStatusDescription)
 }

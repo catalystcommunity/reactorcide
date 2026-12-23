@@ -36,6 +36,8 @@ func workerInfo(cfg Config) (csilapi.WorkerInfo, error) {
 		Os:        cfg.OS,
 		Arch:      cfg.Arch,
 		Custom:    custom,
+
+		AdditionalArches: cfg.AdditionalArches,
 	}
 	if cfg.Hostname != "" {
 		info.Hostname = &cfg.Hostname
@@ -57,7 +59,7 @@ func workerCharacteristics(cfg Config) (csilapi.WorkerCharacteristics, error) {
 	if err != nil {
 		return csilapi.WorkerCharacteristics{}, err
 	}
-	return csilapi.WorkerCharacteristics{Os: cfg.OS, Arch: cfg.Arch, Custom: custom}, nil
+	return csilapi.WorkerCharacteristics{Os: cfg.OS, Arch: cfg.Arch, Custom: custom, AdditionalArches: cfg.AdditionalArches}, nil
 }
 
 func toCustomCharacteristics(kvs []characteristics.KV) ([]csilapi.CustomCharacteristic, error) {

@@ -33,7 +33,7 @@ command: |-
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -o reactorcide .
 
     # Copy binary to deployment directory
-    cp reactorcide /job/src/deployment/
+    cp reactorcide /job/src/deployment/reactorcide-linux-amd64
 
     # Build container image
     echo "Building container image..."
@@ -47,7 +47,7 @@ command: |-
       --output type=image,name="$REGISTRY/$IMAGE:$TAG",push=true
 
     # Cleanup
-    rm -f /job/src/deployment/reactorcide
+    rm -f /job/src/deployment/reactorcide-linux-amd64
 
     echo "Done! Image pushed to $REGISTRY/$IMAGE:$TAG"
   '

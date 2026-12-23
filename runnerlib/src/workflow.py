@@ -11,10 +11,12 @@ These utilities enable jobs to orchestrate multi-step workflows where
 one job can trigger subsequent jobs based on conditions, results, or state.
 """
 
+import http.client
 import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +24,12 @@ import uuid
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, asdict, field
+
+
+# How long to repeat a trigger submission that got no answer.
+SUBMIT_RETRY_SECONDS = 300.0
+# How many times to send a submission that the coordinator answers with 500.
+SUBMIT_SERVER_ERROR_ATTEMPTS = 3
 
 
 @dataclass
@@ -525,20 +533,45 @@ class WorkflowContext:
             method="POST",
         )
 
-        try:
-            opener = urllib.request.build_opener(_SecureRedirectHandler(self._allow_insecure_transport))
-            with opener.open(req, timeout=30) as resp:
-                if resp.status == 201:
-                    return True
-                raise RuntimeError(
-                    f"Trigger API returned status {resp.status}"
-                )
-        except urllib.error.HTTPError as exc:
-            raise RuntimeError(
-                f"Trigger API returned status {exc.code}"
-            ) from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise RuntimeError("Trigger API submission failed") from exc
+        opener = urllib.request.build_opener(_SecureRedirectHandler(self._allow_insecure_transport))
+        return self._send_until_answered(opener, req)
+
+    @staticmethod
+    def _send_until_answered(opener: urllib.request.OpenerDirector, req: urllib.request.Request) -> bool:
+        """
+        Send a submission until the coordinator answers it.
+
+        A lost response (a timeout, a gateway 502/503/504, a dropped
+        connection) does not say if the coordinator accepted the submission.
+        The body has an operation ID, so the coordinator answers a repeat with
+        the workflows that it already created. It answers 409 while the first
+        submission still runs. A 500 is an error of the coordinator itself;
+        repeat it only a few times.
+        """
+        deadline = time.monotonic() + SUBMIT_RETRY_SECONDS
+        delay = 1.0
+        server_errors = 0
+        while True:
+            try:
+                with opener.open(req, timeout=30) as resp:
+                    if resp.status == 201:
+                        return True
+                    raise RuntimeError(f"Trigger API returned status {resp.status}")
+            except urllib.error.HTTPError as exc:
+                error = RuntimeError(f"Trigger API returned status {exc.code}")
+                cause: Exception = exc
+                if exc.code == 500:
+                    server_errors += 1
+                    retry = server_errors < SUBMIT_SERVER_ERROR_ATTEMPTS
+                else:
+                    retry = exc.code in (408, 409, 425, 429, 502, 503, 504)
+            except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+                error, cause, retry = RuntimeError("Trigger API submission failed"), exc, True
+            if not retry or time.monotonic() + delay > deadline:
+                raise error from cause
+            print(f"⚠ {error}; sending the same submission again in {delay:.0f} s", file=sys.stderr)
+            time.sleep(delay)
+            delay = min(delay * 2, 15.0)
 
     def log_next_job(self, job_name: str, reason: str = "") -> None:
         """

@@ -20,13 +20,14 @@ type CustomCharacteristic struct {
 
 // WorkerInfo represents a structured data type
 type WorkerInfo struct {
-	WorkerKey     string                 `json:"worker_key" yaml:"worker_key"`
-	Hostname      *string                `json:"hostname,omitempty" yaml:"hostname,omitempty"`
-	Os            string                 `json:"os" yaml:"os"`
-	Arch          string                 `json:"arch" yaml:"arch"`
-	WorkerVersion *string                `json:"worker_version,omitempty" yaml:"worker_version,omitempty"`
-	Custom        []CustomCharacteristic `json:"custom" yaml:"custom"`
-	Runtime       *string                `json:"runtime,omitempty" yaml:"runtime,omitempty"`
+	WorkerKey        string                 `json:"worker_key" yaml:"worker_key"`
+	Hostname         *string                `json:"hostname,omitempty" yaml:"hostname,omitempty"`
+	Os               string                 `json:"os" yaml:"os"`
+	Arch             string                 `json:"arch" yaml:"arch"`
+	WorkerVersion    *string                `json:"worker_version,omitempty" yaml:"worker_version,omitempty"`
+	Custom           []CustomCharacteristic `json:"custom" yaml:"custom"`
+	Runtime          *string                `json:"runtime,omitempty" yaml:"runtime,omitempty"`
+	AdditionalArches []string               `json:"additional_arches,omitempty" yaml:"additional_arches,omitempty"`
 }
 
 // RegisterRequest represents a structured data type
@@ -80,9 +81,10 @@ type ImageSetReport struct {
 
 // WorkerCharacteristics represents a structured data type
 type WorkerCharacteristics struct {
-	Os     string                 `json:"os" yaml:"os"`
-	Arch   string                 `json:"arch" yaml:"arch"`
-	Custom []CustomCharacteristic `json:"custom" yaml:"custom"`
+	Os               string                 `json:"os" yaml:"os"`
+	Arch             string                 `json:"arch" yaml:"arch"`
+	Custom           []CustomCharacteristic `json:"custom" yaml:"custom"`
+	AdditionalArches []string               `json:"additional_arches,omitempty" yaml:"additional_arches,omitempty"`
 }
 
 // AdmissionReport represents a structured data type
@@ -154,6 +156,7 @@ type Lease struct {
 	QuarantinedTests   []QuarantinedTest `json:"quarantined_tests,omitempty" yaml:"quarantined_tests,omitempty"`
 	ImageAlias         *string           `json:"image_alias,omitempty" yaml:"image_alias,omitempty"`
 	ImageRetryOf       *string           `json:"image_retry_of,omitempty" yaml:"image_retry_of,omitempty"`
+	Arch               *string           `json:"arch,omitempty" yaml:"arch,omitempty"`
 }
 
 // ArtifactLease represents a structured data type

@@ -67,7 +67,7 @@ command: |-
     echo "----------------------------------------"
     cd /job/src/coordinator_api
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -o reactorcide .
-    cp reactorcide /job/src/deployment/
+    cp reactorcide /job/src/deployment/reactorcide-linux-amd64
 
     # Build coordinator
     echo ""
@@ -82,7 +82,7 @@ command: |-
     build_and_push /job/src/deployment Dockerfile.worker "$REGISTRY/public/reactorcide/worker:$TAG"
 
     # Cleanup coordinator/worker binary
-    rm -f /job/src/deployment/reactorcide
+    rm -f /job/src/deployment/reactorcide-linux-amd64
 
     # Build webapp binary
     echo ""
@@ -90,13 +90,13 @@ command: |-
     echo "----------------------------------------"
     cd /job/src/webapp
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -ldflags="-w -s" -o reactorcide-web .
-    cp reactorcide-web /job/src/deployment/
+    cp reactorcide-web /job/src/deployment/reactorcide-web-linux-amd64
 
     # Build web
     build_and_push /job/src/deployment Dockerfile.web "$REGISTRY/public/reactorcide/web:$TAG"
 
     # Cleanup
-    rm -f /job/src/deployment/reactorcide-web
+    rm -f /job/src/deployment/reactorcide-web-linux-amd64
 
     # Build the egress proxy (Rust proxy and job network helper; the
     # Dockerfile builds both inside BuildKit). See docs/egress-proxy.md.

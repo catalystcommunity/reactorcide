@@ -56,6 +56,13 @@ func runLoop(ctx context.Context, cfg Config, c client, newRunner runnerFactory)
 		return fmt.Errorf("coordinatorworker: create job runner: %w", err)
 	}
 	cfg.runtime = worker.RuntimeName(runner)
+	if len(cfg.AdditionalArches) > 0 {
+		archRunner, ok := runner.(interface{ SetDefaultArch(arch string) })
+		if !ok {
+			return fmt.Errorf("coordinatorworker: --additional-arch needs the kubernetes runtime; %s runs each job on the arch of this host", cfg.runtime)
+		}
+		archRunner.SetDefaultArch(cfg.Arch)
+	}
 	// Make the image set manager before the first VM prune: it tells the
 	// retention to keep the images of the last set (the owned list).
 	images := newImageSetManager(cfg, runner)

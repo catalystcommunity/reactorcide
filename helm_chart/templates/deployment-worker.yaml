@@ -54,6 +54,10 @@ spec:
             - --arch
             - {{ .Values.worker.arch | quote }}
             {{- end }}
+            {{- range .Values.worker.additionalArches }}
+            - --additional-arch
+            - {{ . | quote }}
+            {{- end }}
             {{- if .Values.worker.workerVersion }}
             - --worker-version
             - {{ .Values.worker.workerVersion | quote }}

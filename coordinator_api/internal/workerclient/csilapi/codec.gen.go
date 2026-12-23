@@ -806,7 +806,7 @@ func csilEncWorkerInfo(csilV WorkerInfo, csilDepth int) (cborValue, error) {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 7)
+	csilEntries := make(cborMap, 0, 8)
 	csilEntries = append(csilEntries, cborEntry{cborText("os"), cborText(csilV.Os)})
 	csilEntries = append(csilEntries, cborEntry{cborText("arch"), cborText(csilV.Arch)})
 	csilEntries = append(csilEntries, cborEntry{cborText("custom"), csilE.val(cborEncArray(csilV.Custom, func(csilElem CustomCharacteristic) (cborValue, error) {
@@ -821,6 +821,9 @@ func csilEncWorkerInfo(csilV WorkerInfo, csilDepth int) (cborValue, error) {
 	csilEntries = append(csilEntries, cborEntry{cborText("worker_key"), cborText(csilV.WorkerKey)})
 	if csilV.WorkerVersion != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("worker_version"), cborText((*csilV.WorkerVersion))})
+	}
+	if csilV.AdditionalArches != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("additional_arches"), csilE.val(cborEncArray(csilV.AdditionalArches, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
 	}
 	return csilE.result(csilEntries)
 }
@@ -894,6 +897,13 @@ func csilDecWorkerInfo(csilRoot cborValue) (WorkerInfo, error) {
 			return csilOut, csilErr
 		}
 		csilOut.Runtime = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "additional_arches"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.AdditionalArches = csilVal
 	}
 	return csilOut, nil
 }
@@ -1388,12 +1398,15 @@ func csilEncWorkerCharacteristics(csilV WorkerCharacteristics, csilDepth int) (c
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 3)
+	csilEntries := make(cborMap, 0, 4)
 	csilEntries = append(csilEntries, cborEntry{cborText("os"), cborText(csilV.Os)})
 	csilEntries = append(csilEntries, cborEntry{cborText("arch"), cborText(csilV.Arch)})
 	csilEntries = append(csilEntries, cborEntry{cborText("custom"), csilE.val(cborEncArray(csilV.Custom, func(csilElem CustomCharacteristic) (cborValue, error) {
 		return csilEncCustomCharacteristic(csilElem, csilDepth+1)
 	}))})
+	if csilV.AdditionalArches != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("additional_arches"), csilE.val(cborEncArray(csilV.AdditionalArches, func(csilElem string) (cborValue, error) { return cborText(csilElem), nil }))})
+	}
 	return csilE.result(csilEntries)
 }
 
@@ -1434,6 +1447,13 @@ func csilDecWorkerCharacteristics(csilRoot cborValue) (WorkerCharacteristics, er
 			return csilOut, csilErr
 		}
 		csilOut.Custom = csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "additional_arches"); csilOk {
+		csilVal, csilErr := (func(csilV cborValue) ([]string, error) { return cborDecArray(csilV, cborAsText) })(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.AdditionalArches = csilVal
 	}
 	return csilOut, nil
 }
@@ -1895,8 +1915,11 @@ func csilEncLease(csilV Lease, csilDepth int) (cborValue, error) {
 		return nil, fmt.Errorf("csil cbor: nesting limit exceeded")
 	}
 	var csilE csilRtEncErr
-	csilEntries := make(cborMap, 0, 21)
+	csilEntries := make(cborMap, 0, 22)
 	csilEntries = append(csilEntries, cborEntry{cborText("env"), csilE.val(cborEncArray(csilV.Env, func(csilElem EnvVar) (cborValue, error) { return csilEncEnvVar(csilElem, csilDepth+1) }))})
+	if csilV.Arch != nil {
+		csilEntries = append(csilEntries, cborEntry{cborText("arch"), cborText((*csilV.Arch))})
+	}
 	if csilV.Cache != nil {
 		csilEntries = append(csilEntries, cborEntry{cborText("cache"), csilE.val(csilEncCacheLease((*csilV.Cache), csilDepth+1))})
 	}
@@ -2139,6 +2162,13 @@ func csilDecLease(csilRoot cborValue) (Lease, error) {
 			return csilOut, csilErr
 		}
 		csilOut.ImageRetryOf = &csilVal
+	}
+	if csilField, csilOk := cborMapGet(csilRoot, "arch"); csilOk {
+		csilVal, csilErr := (cborAsText)(csilField)
+		if csilErr != nil {
+			return csilOut, csilErr
+		}
+		csilOut.Arch = &csilVal
 	}
 	return csilOut, nil
 }

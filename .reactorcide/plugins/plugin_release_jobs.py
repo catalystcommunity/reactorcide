@@ -42,6 +42,12 @@ PLATFORMS = (
     ("windows", "amd64"),
     ("windows", "arm64"),
 )
+# The platforms of each release image. One tag is an index of both.
+IMAGE_ARCHITECTURES = ("amd64", "arm64")
+MANIFEST_INDEX_TYPES = (
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+)
 VCSSTAR_URL = "https://vcsstar.catalystsquad.com/catalystcommunity/reactorcide.git"
 GITHUB_URL = "https://github.com/catalystcommunity/reactorcide.git"
 SECRET_ENVIRONMENT_NAMES = (
@@ -474,7 +480,15 @@ def _build_and_push(
     tag: str,
     env: Dict[str, str],
 ) -> None:
-    log_stdout(f"Building and pushing {repository}:{tag} and {repository}:latest")
+    """Build one image for each platform and push the index as tag and latest.
+
+    BuildKit runs the arm64 RUN steps with its own QEMU emulator, so the node
+    needs no setup. The compilers do not run emulated: the Go binaries are
+    cross-compiled before this call, and egress_proxy/Dockerfile
+    cross-compiles.
+    """
+    platforms = ",".join(f"linux/{arch}" for arch in IMAGE_ARCHITECTURES)
+    log_stdout(f"Building and pushing {repository}:{tag} and {repository}:latest ({platforms})")
     _run(
         [
             str(buildctl),
@@ -487,12 +501,73 @@ def _build_and_push(
             f"dockerfile={context}",
             "--opt",
             f"filename={dockerfile}",
+            "--opt",
+            f"platform={platforms}",
             "--output",
             f'type=image,"name={repository}:{tag},{repository}:latest",push=true',
         ],
         cwd=code_dir,
         env=env,
     )
+    _verify_image_platforms(repository, tag)
+
+
+def _image_platforms(repository: str, tag: str) -> set[str]:
+    """Return the platforms of a pushed image index, for example linux/arm64."""
+    registry, _, name = repository.partition("/")
+    # The internal registry address has no TLS. Reads need no credentials.
+    scheme = "http" if re.search(r":\d+$", registry) else "https"
+    request = urllib.request.Request(
+        f"{scheme}://{registry}/v2/{name}/manifests/{tag}",
+        headers={"Accept": ", ".join(MANIFEST_INDEX_TYPES)},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        document = json.loads(response.read())
+    if document.get("mediaType") not in MANIFEST_INDEX_TYPES:
+        return set()
+    platforms = (item.get("platform") or {} for item in document.get("manifests", []))
+    return {f"{item.get('os')}/{item.get('architecture')}" for item in platforms}
+
+
+def _verify_image_platforms(repository: str, tag: str) -> None:
+    """Fail the release when a pushed image does not have every platform."""
+    expected = {f"linux/{arch}" for arch in IMAGE_ARCHITECTURES}
+    missing = expected - _image_platforms(repository, tag)
+    if missing:
+        raise RuntimeError(f"{repository}:{tag} has no image for {', '.join(sorted(missing))}")
+    log_stdout(f"Verified {repository}:{tag} has {', '.join(sorted(expected))}")
+
+
+def _build_image_binaries(
+    code_dir: Path,
+    module: str,
+    name: str,
+    version: str,
+) -> List[Path]:
+    """Cross-compile one Go program for each image platform.
+
+    The binaries go into the image build context as NAME-linux-ARCH, which is
+    the name that the Dockerfiles in deployment/ copy.
+    """
+    binaries: List[Path] = []
+    for arch in IMAGE_ARCHITECTURES:
+        binary = code_dir / "deployment" / f"{name}-linux-{arch}"
+        binaries.append(binary)
+        _run(
+            ["go", "build", "-buildvcs=false", _version_ldflags(version), "-o", str(binary), "."],
+            cwd=code_dir / module,
+            env=_go_environment("linux", arch),
+        )
+        _verify_binary_version(
+            binary,
+            version,
+            "linux",
+            arch,
+            module_dir=code_dir / module,
+            build_args=("-buildvcs=false",),
+            command_name=name,
+        )
+    return binaries
 
 
 # Fallback only; the pinned version lives in webapp/ui/.node-version.
@@ -771,32 +846,9 @@ def build_release_images(code_dir: Path) -> None:
         return
 
     if target == "coordinator-worker":
-        binary = Path("/tmp/reactorcide")
-        _run(
-            [
-                "go",
-                "build",
-                "-buildvcs=false",
-                _version_ldflags(version),
-                "-o",
-                str(binary),
-                ".",
-            ],
-            cwd=code_dir / "coordinator_api",
-            env=_go_environment("linux", "amd64"),
-        )
-        # This one binary is both the coordinator and the worker image, so
-        # `serve` and `worker` report whatever it says here.
-        _verify_binary_version(
-            binary,
-            version,
-            "linux",
-            "amd64",
-            module_dir=code_dir / "coordinator_api",
-            build_args=("-buildvcs=false",),
-        )
-        deployment_binary = code_dir / "deployment" / "reactorcide"
-        shutil.copy2(binary, deployment_binary)
+        # This one program is both the coordinator and the worker image, so
+        # `serve` and `worker` report the version that is stamped here.
+        binaries = _build_image_binaries(code_dir, "coordinator_api", "reactorcide", version)
         try:
             for image in ("coordinator", "worker"):
                 _build_and_push(
@@ -809,7 +861,8 @@ def build_release_images(code_dir: Path) -> None:
                     env=environment,
                 )
         finally:
-            deployment_binary.unlink(missing_ok=True)
+            for binary in binaries:
+                binary.unlink(missing_ok=True)
         return
 
     if target == "egress":
@@ -843,31 +896,7 @@ def build_release_images(code_dir: Path) -> None:
         # "the web UI has not been built" -- a green release with a dead UI.
         _build_web_ui(code_dir)
 
-        binary = Path("/tmp/reactorcide-web")
-        _run(
-            [
-                "go",
-                "build",
-                "-buildvcs=false",
-                _version_ldflags(version),
-                "-o",
-                str(binary),
-                ".",
-            ],
-            cwd=code_dir / "webapp",
-            env=_go_environment("linux", "amd64"),
-        )
-        _verify_binary_version(
-            binary,
-            version,
-            "linux",
-            "amd64",
-            module_dir=code_dir / "webapp",
-            build_args=("-buildvcs=false",),
-            command_name="reactorcide-web",
-        )
-        deployment_binary = code_dir / "deployment" / "reactorcide-web"
-        shutil.copy2(binary, deployment_binary)
+        binaries = _build_image_binaries(code_dir, "webapp", "reactorcide-web", version)
         try:
             _build_and_push(
                 buildctl,
@@ -879,7 +908,8 @@ def build_release_images(code_dir: Path) -> None:
                 env=environment,
             )
         finally:
-            deployment_binary.unlink(missing_ok=True)
+            for binary in binaries:
+                binary.unlink(missing_ok=True)
         return
 
     raise RuntimeError(f"Unknown release image target: {target}")

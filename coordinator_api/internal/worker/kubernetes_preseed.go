@@ -138,6 +138,7 @@ func loadKubernetesPreseedConfig(getenv func(string) string) (kubernetesPreseedC
 // of job pods.
 type kubernetesJobScheduling struct {
 	nodeSelector map[string]string
+	defaultArch  string // see KubernetesRunner.SetDefaultArch
 	tolerations  []corev1.Toleration
 	affinity     *corev1.Affinity
 }
@@ -188,6 +189,32 @@ func (s kubernetesJobScheduling) nodeSelectorCopy() map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+// SetDefaultArch makes the runner select the architecture of the node of each
+// job Pod: the arch that the job names, else this arch. The worker calls it
+// when it serves more than one architecture. The image of a job that names no
+// arch can be for the default arch only, so that job must not start on another
+// node. The image pre-seed DaemonSet runs on nodes of the default arch.
+func (kr *KubernetesRunner) SetDefaultArch(arch string) {
+	kr.scheduling.defaultArch = arch
+}
+
+// nodeSelectorForArch returns a copy of the job node selector, with the node
+// architecture when the worker serves more than one.
+func (s kubernetesJobScheduling) nodeSelectorForArch(arch string) map[string]string {
+	selector := s.nodeSelectorCopy()
+	if s.defaultArch == "" {
+		return selector
+	}
+	if arch == "" {
+		arch = s.defaultArch
+	}
+	if selector == nil {
+		selector = map[string]string{}
+	}
+	selector[corev1.LabelArchStable] = arch
+	return selector
 }
 
 func (s kubernetesJobScheduling) tolerationsCopy() []corev1.Toleration {
@@ -349,7 +376,7 @@ func (kr *KubernetesRunner) preseedDaemonSet(images []ImageSetImage) *appsv1.Dae
 						RunAsGroup:     &user,
 						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 					},
-					NodeSelector:     preseedNodeSelector(kr.scheduling.nodeSelectorCopy()),
+					NodeSelector:     preseedNodeSelector(kr.scheduling.nodeSelectorForArch("")),
 					Tolerations:      kr.scheduling.tolerationsCopy(),
 					Affinity:         kr.scheduling.affinityCopy(),
 					ImagePullSecrets: kr.preseedPullSecrets(),

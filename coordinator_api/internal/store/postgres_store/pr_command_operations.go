@@ -116,11 +116,20 @@ func (ps PostgresDbStore) GetPRCommandRun(ctx context.Context, projectID, runID 
 // the retry submits jobs to Corndogs, and its job rows must be visible before
 // that, so it must not run in a transaction. Both kinds use the same key.
 func (ps PostgresDbStore) WithWorkflowRetryLock(ctx context.Context, workflowID string, fn func(ctx context.Context) error) (bool, error) {
-	key := "workflow_retry:" + workflowID
+	return ps.withTryAdvisoryLock(ctx, "workflow_retry:"+workflowID, fn)
+}
+
+// WithTriggerSubmissionLock serializes the trigger submissions of one parent
+// job across replicas (see store.TriggerSubmissionLocker).
+func (ps PostgresDbStore) WithTriggerSubmissionLock(ctx context.Context, parentJobID string, fn func(ctx context.Context) error) (bool, error) {
+	return ps.withTryAdvisoryLock(ctx, "trigger_submission:"+parentJobID, fn)
+}
+
+func (ps PostgresDbStore) withTryAdvisoryLock(ctx context.Context, key string, fn func(ctx context.Context) error) (bool, error) {
 	if tx, ok := ctx.Value(ctxkey.TxKey()).(*gorm.DB); ok && tx != nil {
 		var acquired bool
 		if err := tx.Raw("SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))", key).Scan(&acquired).Error; err != nil {
-			return false, fmt.Errorf("acquiring the workflow retry lock: %w", err)
+			return false, fmt.Errorf("acquiring the lock %s: %w", key, err)
 		}
 		if !acquired {
 			return false, nil
@@ -133,7 +142,7 @@ func (ps PostgresDbStore) WithWorkflowRetryLock(ctx context.Context, workflowID 
 	}
 	conn, err := sqlDB.Conn(ctx)
 	if err != nil {
-		return false, fmt.Errorf("acquiring the workflow retry lock: %w", err)
+		return false, fmt.Errorf("acquiring the lock %s: %w", key, err)
 	}
 	defer conn.Close()
 	var acquired bool
@@ -141,7 +150,7 @@ func (ps PostgresDbStore) WithWorkflowRetryLock(ctx context.Context, workflowID 
 		// The server can have given the lock to a call that was cancelled.
 		// Close the session, so the lock cannot stay.
 		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
-		return false, fmt.Errorf("acquiring the workflow retry lock: %w", err)
+		return false, fmt.Errorf("acquiring the lock %s: %w", key, err)
 	}
 	if !acquired {
 		return false, nil

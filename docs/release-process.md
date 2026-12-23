@@ -44,7 +44,19 @@ The egress proxy image has its own node, `image-egress`
 (`.reactorcide/jobs/release-image-egress.yaml`). A cold release build of the
 Rust proxy takes longer and uses more memory than the Go images, so this job
 has a timeout of 3600 seconds and the resources CPU 2 to 4 and memory 6Gi.
-The other image jobs keep 1800 seconds and the default resources.
+
+Each image is built for `linux/amd64` and `linux/arm64` and pushed as one
+index, and the job fails when the pushed tag does not have both platforms. The
+jobs run on an amd64 node:
+
+- The Go programs, the egress proxy, and its helper are cross-compiled.
+- BuildKit runs the other arm64 `RUN` steps with its own QEMU emulator. The
+  node needs no setup. The `runnerbase` image has most of these steps, so the
+  image jobs have a timeout of 3600 seconds.
+
+After a merge, the workflow `reactorcide-arm64` runs the coordinator and
+runnerlib tests on an arm64 node. It is not a part of the release: an outage
+of the arm64 node does not stop pull requests or releases.
 
 ## Retry Behavior
 

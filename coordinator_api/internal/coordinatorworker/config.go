@@ -52,6 +52,11 @@ type Config struct {
 	OS   string
 	Arch string
 
+	// AdditionalArches are the other architectures that this worker runs jobs
+	// on. Only the Kubernetes runner can do that (docs/workers.md "More than
+	// one architecture").
+	AdditionalArches []string
+
 	// Custom is this worker's free-form custom characteristics. Values must
 	// be a Go string/int-family/bool scalar, or a homogeneous slice of one of
 	// those (see toCharacteristicValue).

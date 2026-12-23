@@ -104,8 +104,19 @@ func (ps PostgresDbStore) SetCIEventPolicyViolationCount(ctx context.Context, ev
 // group. Older, excluded pushes remain available through the event audit API.
 const checksPushRefScope = `(n.event_type <> 'push' OR coalesce(cardinality(p.push_refs), 0) = 0 OR n.ref = ANY(p.push_refs))`
 
+// checksTagGroup is the tag of a tag event, else ”. Each tag of a commit
+// has its own result: a release of one tag must not hide the release of
+// another tag. The other events of a commit with no pull request are one
+// group. %s is the table alias.
+const checksTagGroup = `(CASE WHEN %[1]s.pr_number IS NULL AND %[1]s.ref LIKE 'refs/tags/%%' THEN %[1]s.ref ELSE '' END)`
+
+var (
+	checksTagGroupE = fmt.Sprintf(checksTagGroup, "e")
+	checksTagGroupN = fmt.Sprintf(checksTagGroup, "n")
+)
+
 // NewestCIEventForCommit returns the newest event that is not a duplicate for
-// the same project, commit, and pull request as eventID. It returns eventID
+// the same project, commit, pull request, and tag as eventID. It returns eventID
 // itself when it is current, or an empty ID if no event is in scope.
 func (ps PostgresDbStore) NewestCIEventForCommit(ctx context.Context, eventID string) (string, error) {
 	if !isValidUUID(eventID) {
@@ -114,7 +125,7 @@ func (ps PostgresDbStore) NewestCIEventForCommit(ctx context.Context, eventID st
 	var row struct{ EventID string }
 	err := ps.getDB(ctx).Raw(`SELECT n.event_id FROM ci_events e
 		JOIN ci_events n ON n.project_id IS NOT DISTINCT FROM e.project_id AND n.commit_sha = e.commit_sha
-		 AND n.pr_number IS NOT DISTINCT FROM e.pr_number AND n.status <> ?
+		 AND n.pr_number IS NOT DISTINCT FROM e.pr_number AND `+checksTagGroupN+` = `+checksTagGroupE+` AND n.status <> ?
 		LEFT JOIN projects p ON p.project_id = n.project_id
 		WHERE e.event_id = ? AND e.commit_sha <> '' AND `+checksPushRefScope+`
 		ORDER BY n.received_at DESC, n.event_id DESC LIMIT 1`, models.CIEventStatusDuplicate, eventID).Scan(&row).Error
@@ -124,7 +135,7 @@ func (ps PostgresDbStore) NewestCIEventForCommit(ctx context.Context, eventID st
 	return row.EventID, nil
 }
 
-// ListCommitPeerCIEvents returns, of each other pull request group of the
+// ListCommitPeerCIEvents returns, of each other pull request or tag group of the
 // same project and commit as eventID, the newest event that is not a
 // duplicate. It locks the commit first (see store.CIEventCommitPeersStore).
 func (ps PostgresDbStore) ListCommitPeerCIEvents(ctx context.Context, eventID string) ([]models.CIEvent, error) {
@@ -150,12 +161,12 @@ func (ps PostgresDbStore) ListCommitPeerCIEvents(ctx context.Context, eventID st
 		return nil, fmt.Errorf("acquiring commit checks lock: %w", err)
 	}
 	var peers []models.CIEvent
-	if err := db.Raw(`SELECT DISTINCT ON (n.pr_number) n.* FROM ci_events e
+	if err := db.Raw(`SELECT DISTINCT ON (n.pr_number, `+checksTagGroupN+`) n.* FROM ci_events e
 		JOIN ci_events n ON n.project_id IS NOT DISTINCT FROM e.project_id AND n.commit_sha = e.commit_sha
-		 AND n.pr_number IS DISTINCT FROM e.pr_number AND n.status <> ?
+		 AND (n.pr_number IS DISTINCT FROM e.pr_number OR `+checksTagGroupN+` <> `+checksTagGroupE+`) AND n.status <> ?
 		LEFT JOIN projects p ON p.project_id = n.project_id
 		WHERE e.event_id = ? AND e.commit_sha <> '' AND `+checksPushRefScope+`
-		ORDER BY n.pr_number, n.received_at DESC, n.event_id DESC`, models.CIEventStatusDuplicate, eventID).Scan(&peers).Error; err != nil {
+		ORDER BY n.pr_number, `+checksTagGroupN+`, n.received_at DESC, n.event_id DESC`, models.CIEventStatusDuplicate, eventID).Scan(&peers).Error; err != nil {
 		return nil, fmt.Errorf("listing the other events of the commit: %w", err)
 	}
 	return peers, nil

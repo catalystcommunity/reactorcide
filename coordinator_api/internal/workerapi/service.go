@@ -91,7 +91,7 @@ func (s *WorkerService) Register(ctx context.Context, req csilapi.RegisterReques
 		return csilapi.RegisterResponse{}, uiapi.NewServiceError("invalid_argument", "worker_info.worker_key is required")
 	}
 
-	chars, err := characteristics.ParseWorkerCharacteristics(info.Os, info.Arch, toCharacteristicKVs(info.Custom))
+	chars, err := workerCharacteristics(info.Os, info.Arch, info.AdditionalArches, info.Custom)
 	if err != nil {
 		return csilapi.RegisterResponse{}, uiapi.NewServiceError("invalid_argument", err.Error())
 	}
@@ -176,7 +176,7 @@ func (s *WorkerService) RequestJob(ctx context.Context, req csilapi.RequestJobRe
 	}
 
 	wc := req.WorkerCharacteristics
-	workerChars, err := characteristics.ParseWorkerCharacteristics(wc.Os, wc.Arch, toCharacteristicKVs(wc.Custom))
+	workerChars, err := workerCharacteristics(wc.Os, wc.Arch, wc.AdditionalArches, wc.Custom)
 	if err != nil {
 		return csilapi.RequestJobResponse{}, uiapi.NewServiceError("invalid_argument", err.Error())
 	}
@@ -775,6 +775,20 @@ func satisfyingQueueUUIDs(workerChars characteristics.Characteristics, queues []
 	return uuids
 }
 
+func workerCharacteristics(osName, arch string, additionalArches []string, custom []csilapi.CustomCharacteristic) (characteristics.Characteristics, error) {
+	chars, err := characteristics.ParseWorkerCharacteristics(osName, arch, toCharacteristicKVs(custom))
+	if err != nil {
+		return nil, err
+	}
+	return characteristics.WithAdditionalArches(chars, additionalArches)
+}
+
+// jobArch returns the arch characteristic that the job named, or "".
+func jobArch(job *models.Job) string {
+	arch, _ := job.Characteristics["arch"].(characteristics.StringValue)
+	return string(arch)
+}
+
 func toCharacteristicKVs(custom []csilapi.CustomCharacteristic) []characteristics.KV {
 	out := make([]characteristics.KV, len(custom))
 	for i, c := range custom {
@@ -848,6 +862,7 @@ func buildLease(leaseID string, job *models.Job, resolved *resolvedLeaseSecrets,
 		ImageAlias: optionalWireText(derefOrEmpty(job.ImageAlias)),
 		// The earlier image of a retry or a re-run, for the log header.
 		ImageRetryOf: optionalWireText(derefOrEmpty(job.ImageRetryOf)),
+		Arch:         optionalWireText(jobArch(job)),
 	}
 }
 

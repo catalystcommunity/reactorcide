@@ -159,6 +159,11 @@ type JobConfig struct {
 	// cleared, so this is the full command (e.g., ["sh", "-c", "make build"])
 	Command []string
 
+	// Arch is the arch characteristic that the job named, or empty. A
+	// Kubernetes worker with additional architectures selects the node by it
+	// (KubernetesRunner.SetDefaultArch); other runners ignore it.
+	Arch string
+
 	// Environment variables to inject into the container
 	Env map[string]string
 

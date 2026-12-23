@@ -424,3 +424,15 @@ func TestKubernetesPreseedTouch(t *testing.T) {
 	kr.touchPreseed(context.Background(), "ds")
 	require.Equal(t, now.Format(time.RFC3339), read())
 }
+
+// One worker can run jobs on nodes of two architectures. The worker itself
+// can be on any node.
+func TestNodeSelectorForArch(t *testing.T) {
+	kr := &KubernetesRunner{scheduling: kubernetesJobScheduling{nodeSelector: map[string]string{"pool": "ci"}}}
+	require.Equal(t, map[string]string{"pool": "ci"}, kr.scheduling.nodeSelectorForArch("arm64"), "one arch: no change")
+
+	kr.SetDefaultArch("amd64")
+	require.Equal(t, map[string]string{"pool": "ci", "kubernetes.io/arch": "arm64"}, kr.scheduling.nodeSelectorForArch("arm64"))
+	require.Equal(t, map[string]string{"pool": "ci", "kubernetes.io/arch": "amd64"}, kr.scheduling.nodeSelectorForArch(""))
+	require.Equal(t, map[string]string{"pool": "ci"}, kr.scheduling.nodeSelector, "the setting is not changed")
+}

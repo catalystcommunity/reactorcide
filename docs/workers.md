@@ -89,6 +89,8 @@ key/value pairs the operator configures:
   `windows`). You can override it with any literal string (`fedora`,
   `windows11`). The worker does not normalize the value.
 - `arch` is auto-detected (`amd64`/`arm64`); override with any string (`arm64v8`, ...).
+- A Kubernetes worker can run jobs on more than one architecture. See
+  [More than one architecture](#more-than-one-architecture).
 - `custom` values may be lists (see above). The key `queue` is **not special** as a custom
   characteristic — it's matched like any other key.
 
@@ -382,6 +384,44 @@ is not necessary. If you set it, the worker adds its values to the ready
 digests: the list is the union. Use it only for an image that the worker
 cannot pull, for example a local VM image. The operator value cannot
 remove a digest from the list.
+
+### More than one architecture
+
+A worker does not need to be on the same node as its jobs. Thus one Kubernetes
+worker can serve a cluster that has amd64 and arm64 nodes. Set the other
+architectures in the Helm values:
+
+```yaml
+worker:
+  additionalArches: [arm64]
+  # Only when the arm64 nodes have a taint:
+  jobTolerations:
+    - {key: example.com/arch, operator: Equal, value: arm64, effect: NoSchedule}
+```
+
+The worker then puts the node selector `kubernetes.io/arch` on each job Pod:
+
+| Job | Node |
+| --- | --- |
+| `characteristics: {arch: arm64}` | arm64 |
+| `characteristics: {arch: amd64}` | amd64 |
+| no `arch` | the `arch` of the worker (auto-detected, or `worker.arch`) |
+
+The last rule keeps a job with an image for one platform off the other nodes.
+It also makes the toleration safe: a job goes to an arm64 node only when it
+names `arch: arm64`. The job image, and the sidecar images that it uses, must
+have a manifest for the architecture of the node.
+
+Rules:
+
+- Only the `kubernetes` runtime accepts this setting. A Docker or a VM worker
+  runs its jobs on its own host.
+- Upgrade the coordinator before you set the value, or at the same time. An
+  older coordinator leases only jobs for the `arch` of the worker.
+- The image pre-seed DaemonSet runs only on nodes of the `arch` of the worker.
+  A worker does not serve image aliases for an additional architecture.
+- In resources admission mode, a tainted node does not count toward the
+  capacity. If the nodes have no taint, set `admission.capacityNodeSelector`.
 
 ### Kubernetes image pre-seed
 
@@ -1072,6 +1112,7 @@ worker:
   #                         in-cluster coordinator Service URL
   # os: ""                 # optional override; auto-detected otherwise
   # arch: ""                # optional override; auto-detected otherwise
+  # additionalArches: []    # optional; other job architectures, for example [arm64]
   # custom: ["pool=gpu"]   # optional free-form characteristics
   # region: ""             # optional; detected from node labels otherwise
   # admission:
@@ -1252,6 +1293,7 @@ worker (`coordinator_api/cmd/worker.go`):
 | `--hostname` | `REACTORCIDE_WORKER_HOSTNAME` | identifying hostname sent on Register |
 | `--os` | `REACTORCIDE_WORKER_OS` | worker `os` characteristic (auto-detected otherwise) |
 | `--arch` | `REACTORCIDE_WORKER_ARCH` | worker `arch` characteristic (auto-detected otherwise) |
+| `--additional-arch` (repeatable) | `REACTORCIDE_WORKER_ADDITIONAL_ARCHES` | other architectures that a Kubernetes worker runs jobs on — see "More than one architecture" above |
 | `--custom` (repeatable) | `REACTORCIDE_WORKER_CUSTOM_<KEY>` | free-form `key=value` characteristics, typed/list-inferred — see "Custom characteristics" above |
 | `--worker-version` | `REACTORCIDE_WORKER_VERSION` | optional build/version string |
 | `--container-runtime` / `-r` | `REACTORCIDE_CONTAINER_RUNTIME` | `docker`, `containerd`, `kubernetes`, `vm` (macOS and Windows only), or `auto` (default; Kubernetes in a Pod, otherwise Docker) |

@@ -1,5 +1,7 @@
 """Tests for the repository release lifecycle plugin and workflow."""
 
+import json
+import io
 import importlib.util
 import subprocess
 from pathlib import Path
@@ -452,7 +454,8 @@ def test_release_workflows_match_only_merge_and_release_tag_events():
         "main",
     )
     assert [workflow.name for workflow in merged] == [
-        "Reactorcide Release Tag"
+        "Reactorcide arm64",
+        "Reactorcide Release Tag",
     ]
 
     tagged = evaluate_workflows(workflows, "tag_created", "v1.2.3")
@@ -764,13 +767,18 @@ def test_image_builds_stamp_and_verify_the_version(
 
     plugin.build_release_images(tmp_path)
 
-    build, cwd = next((c, d) for c, d in commands if c[:2] == ["go", "build"])
-    assert "-ldflags=-X main.Version=1.2.3 -w -s" in build
-    assert cwd == tmp_path / module
-    verify.assert_called_once()
-    assert verify.call_args.args[1:] == ("1.2.3", "linux", "amd64")
-    assert verify.call_args.kwargs["module_dir"] == tmp_path / module
-    assert verify.call_args.kwargs.get("command_name", "reactorcide") == command_name
+    builds = [(c, d) for c, d in commands if c[:2] == ["go", "build"]]
+    assert [Path(c[c.index("-o") + 1]).name for c, _ in builds] == [
+        f"{command_name}-linux-amd64", f"{command_name}-linux-arm64"]
+    for build, cwd in builds:
+        assert "-ldflags=-X main.Version=1.2.3 -w -s" in build
+        assert cwd == tmp_path / module
+    assert [call.args[1:] for call in verify.call_args_list] == [
+        ("1.2.3", "linux", "amd64"), ("1.2.3", "linux", "arm64")]
+    for call in verify.call_args_list:
+        assert call.kwargs["module_dir"] == tmp_path / module
+        assert call.kwargs["command_name"] == command_name
+    assert not list((tmp_path / "deployment").iterdir()), "the binaries are removed after the build"
 
 
 def _image_build_plugin(monkeypatch, target):
@@ -831,3 +839,53 @@ def test_egress_release_fails_without_the_dockerfile(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="egress_proxy/Dockerfile"):
         plugin.build_release_images(tmp_path)
     build_and_push.assert_not_called()
+
+
+def test_image_push_is_an_index_of_both_platforms(monkeypatch, tmp_path):
+    plugin = _load_release_plugin()
+    run, platforms = Mock(), Mock(return_value={"linux/amd64", "linux/arm64"})
+    monkeypatch.setattr(plugin, "_run", run)
+    monkeypatch.setattr(plugin, "_image_platforms", platforms)
+    push = lambda: plugin._build_and_push(Path("buildctl"), code_dir=tmp_path, context=tmp_path, dockerfile="Dockerfile",
+                                          repository="10.0.0.1:5000/public/x", tag="v1.2.3", env={})
+    push()
+    assert "platform=linux/amd64,linux/arm64" in run.call_args.args[0]
+    platforms.assert_called_once_with("10.0.0.1:5000/public/x", "v1.2.3")
+
+    platforms.return_value = {"linux/amd64"}
+    with pytest.raises(RuntimeError, match="no image for linux/arm64"):
+        push()
+
+
+@pytest.mark.parametrize("media_type, expected", [
+    ("application/vnd.oci.image.index.v1+json", {"linux/amd64", "linux/arm64"}),
+    ("application/vnd.docker.distribution.manifest.v2+json", set()),
+])
+def test_image_platforms_reads_the_registry_index(monkeypatch, media_type, expected):
+    plugin = _load_release_plugin()
+    requested = []
+    document = {"mediaType": media_type, "manifests": [
+        {"platform": {"os": "linux", "architecture": arch}} for arch in ("amd64", "arm64")]}
+
+    def urlopen(request, timeout):
+        requested.append(request.full_url)
+        return io.BytesIO(json.dumps(document).encode())
+
+    monkeypatch.setattr(plugin.urllib.request, "urlopen", urlopen)
+    assert plugin._image_platforms("10.0.0.1:5000/public/x", "v1") == expected
+    plugin._image_platforms("registry.example/public/x", "v1")
+    assert requested == ["http://10.0.0.1:5000/v2/public/x/manifests/v1", "https://registry.example/v2/public/x/manifests/v1"]
+
+
+@pytest.mark.parametrize("dockerfile", ["deployment/Dockerfile.coordinator", "deployment/Dockerfile.worker", "deployment/Dockerfile.web"])
+def test_dockerfiles_copy_the_binary_of_the_target_platform(dockerfile):
+    """An image with the binary of the other platform builds, but cannot start."""
+    assert "-linux-${TARGETARCH} /" in (REPOSITORY_ROOT / dockerfile).read_text()
+
+
+def test_arm64_workflow_runs_after_the_merge_on_arm64_only():
+    workflow = next(w for w in load_workflow_definitions(REPOSITORY_ROOT) if w.name == "Reactorcide arm64")
+    assert workflow.triggers.events == ["pull_request_merged"]
+    assert {job.name: job.environment["REACTORCIDE_CI_JOB"] for job in workflow.jobs} == {
+        "test-go-arm64": "test-go", "test-python-arm64": "test-python"}
+    assert all(job.job.characteristics == {"arch": "arm64"} for job in workflow.jobs)

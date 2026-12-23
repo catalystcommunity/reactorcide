@@ -204,6 +204,12 @@ worker:
   # the stock image).
   os: ""
   arch: ""
+  # Other architectures that this worker runs jobs on, for example [arm64]. The
+  # worker Pod does not need to be on such a node: the worker sets the node
+  # selector kubernetes.io/arch on each job Pod. A job that names no arch runs
+  # on `arch`. If the nodes have a taint, also set jobTolerations. Upgrade the
+  # coordinator first or at the same time.
+  additionalArches: []
   # Free-form custom characteristics, each "key=value" (repeatable).
   custom: []
   workerVersion: ""

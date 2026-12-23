@@ -1,5 +1,7 @@
 # Use Alpine for worker (needs /tmp for job workspaces)
+# The build context holds one binary for each platform (reactorcide-linux-arm64).
 FROM alpine:latest
+ARG TARGETARCH
 
 # Install CA certificates, git for source checkout, and iptables for CNI networking
 RUN apk add --no-cache ca-certificates git iptables
@@ -11,7 +13,7 @@ RUN mkdir -p /tmp && chmod 1777 /tmp
 RUN addgroup -g 996 docker
 
 # Copy the statically-linked binary
-COPY reactorcide /reactorcide
+COPY reactorcide-linux-${TARGETARCH} /reactorcide
 
 # Note: Worker must run as root for privileged container operations.
 # When using containerd runtime, the worker needs mount capabilities to create

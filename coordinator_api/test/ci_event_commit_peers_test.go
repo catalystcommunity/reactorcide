@@ -173,3 +173,70 @@ func TestCIEventChecks_PushRefScopeRecoversCurrentPR(t *testing.T) {
 	require.Equal(t, 1, stored.PolicyViolationCount)
 	require.Equal(t, string(vcs.StatusFailure), stored.ChecksState)
 }
+
+// Two tags of one commit are two releases. The commit status shows the worst
+// of them, in both delivery orders, and each tag event keeps its own result.
+func TestCIEventChecks_TagsOfOneCommit(t *testing.T) {
+	ctx := context.Background()
+	events := ciEventStore(t)
+	owner := createTestUser(t)
+	for _, releaseFirst := range []bool{true, false} {
+		project := createTestProject(t, owner.UserID, "https://example.invalid/"+uniqueName("repo"), false)
+		cleanupProjectEvents(t, project.ProjectID)
+		client := &countingStatusClient{}
+		updater := vcs.NewJobStatusUpdater()
+		updater.SetStore(store.AppStore)
+		updater.SetBaseURL("https://ci.example")
+		updater.AddVCSClient(vcs.GitHub, client)
+		sha := uniqueName("sha")
+		record := func(tag string) string {
+			event := newTestCIEvent(project, uniqueName("delivery"), uniqueName("semantic"))
+			event.EventType, event.Ref, event.Branch, event.CommitSHA = "tag_created", "refs/tags/"+tag, tag, sha
+			saved, _, err := events.RecordCIEvent(ctx, event)
+			require.NoError(t, err)
+			require.NoError(t, events.SetCIEventStatus(ctx, saved.EventID, models.CIEventStatusEvaluated))
+			return saved.EventID
+		}
+		var server, website string
+		if releaseFirst {
+			server = record("server/v1")
+			website = record("website/v1")
+		} else {
+			website = record("website/v1")
+			server = record("server/v1")
+		}
+		release := &models.WorkflowInstance{UserID: owner.UserID, OrgID: project.OrgID, ProjectID: &project.ProjectID,
+			Name: "release", Status: "running", QueueName: "reactorcide-jobs", EventID: &server}
+		require.NoError(t, postgres_store.PostgresStore.CreateWorkflowInstance(ctx, release))
+
+		check := func(want vcs.StatusState) {
+			t.Helper()
+			for _, order := range [][]string{{server, website}, {website, server}} {
+				for _, id := range order {
+					require.NoError(t, updater.PublishEventChecks(ctx, id))
+				}
+			}
+			updates := client.snapshot()
+			require.NotEmpty(t, updates)
+			require.Equal(t, want, updates[len(updates)-1].State, "release first: %v", releaseFirst)
+			stored, err := events.GetCIEvent(ctx, server)
+			require.NoError(t, err)
+			require.Equal(t, string(want), stored.ChecksState)
+			stored, err = events.GetCIEvent(ctx, website)
+			require.NoError(t, err)
+			require.Equal(t, "success", stored.ChecksState, "the website tag ran nothing")
+		}
+		check(vcs.StatusPending)
+		release.Status = "failed"
+		require.NoError(t, postgres_store.PostgresStore.UpdateWorkflowInstance(ctx, release))
+		check(vcs.StatusFailure)
+
+		// A rerun of the same tag replaces the failed event of that tag.
+		failed := server
+		server = record("server/v1")
+		newest, err := store.AppStore.(store.CIEventSupersedeStore).NewestCIEventForCommit(ctx, failed)
+		require.NoError(t, err)
+		require.Equal(t, server, newest)
+		check(vcs.StatusSuccess)
+	}
+}

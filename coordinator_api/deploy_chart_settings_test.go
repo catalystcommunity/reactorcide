@@ -218,3 +218,13 @@ func TestHelmChartVCSStarURL(t *testing.T) {
 		t.Error("REACTORCIDE_VCS_VCSSTAR_URL renders by default")
 	}
 }
+
+func TestHelmWorkerAdditionalArches(t *testing.T) {
+	const flag = "- --additional-arch\n            - \"arm64\""
+	if out := helmTemplateFile(t, "templates/deployment-worker.yaml"); strings.Contains(out, "--additional-arch") {
+		t.Error("the default worker must serve one arch")
+	}
+	if out := helmTemplateFile(t, "templates/deployment-worker.yaml", "--set", "worker.additionalArches={arm64}"); !strings.Contains(out, flag) {
+		t.Error("worker.additionalArches is not in the worker arguments")
+	}
+}

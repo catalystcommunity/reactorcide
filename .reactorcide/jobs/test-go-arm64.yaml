@@ -1,0 +1,12 @@
+name: test-go-arm64
+description: "Run the test-go tests on a linux/arm64 node"
+job:
+  image: containers.catalystsquad.com/public/reactorcide/runnerbase:latest
+  command: "runnerlib run --job-command true"
+  timeout: 3600
+  priority: 5
+  working_dir: /job
+  characteristics:
+    arch: arm64
+environment:
+  REACTORCIDE_CI_JOB: test-go

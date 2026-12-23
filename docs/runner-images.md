@@ -22,6 +22,14 @@ The job environment has the reserved values of the coordinator
 (`REACTORCIDE_*`, `RC_WF_*`). See [Runtime Behavior](./runtime-behavior.md)
 and [Builds, Caches, and Job Settings](./builds-and-caches.md).
 
+## Platforms
+
+Each release image (`runnerbase`, `coordinator`, `worker`, `web`, `egress`) is
+an index with `linux/amd64` and `linux/arm64`. One tag works on both. The
+runtime selects the platform of the node. To run a job on an arm64 node, set
+`characteristics: {arch: arm64}`
+([More than one architecture](./workers.md#more-than-one-architecture)).
+
 ## Pinned Versions
 
 Every version in `runnerlib/Dockerfile.runner` is pinned:

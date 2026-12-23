@@ -302,38 +302,43 @@ docker_build(){
     }
     echo "Using container runtime: ${runtime}"
 
+    # The images are for the platform of this machine. The release builds each
+    # image for linux/amd64 and linux/arm64.
+    local arch
+    arch="$(go env GOARCH)"
+
     # Build runnerbase image
-    ${runtime} build -t reactorcide/runnerbase:latest -f runnerlib/Dockerfile.runner runnerlib/
+    ${runtime} build --build-arg "TARGETARCH=${arch}" -t reactorcide/runnerbase:latest -f runnerlib/Dockerfile.runner runnerlib/
 
     # Build Go binary for coordinator and worker
     log_status "Building Go binary"
     cd "${PROJECT_ROOT_DIR}/coordinator_api"
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o reactorcide .
-    cp reactorcide "${PROJECT_ROOT_DIR}/deployment/"
+    CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -o reactorcide .
+    cp reactorcide "${PROJECT_ROOT_DIR}/deployment/reactorcide-linux-${arch}"
     cd "${PROJECT_ROOT_DIR}"
 
     # Build coordinator image
-    ${runtime} build -t reactorcide/coordinator:latest -f deployment/Dockerfile.coordinator deployment/
+    ${runtime} build --build-arg "TARGETARCH=${arch}" -t reactorcide/coordinator:latest -f deployment/Dockerfile.coordinator deployment/
 
     # Build worker image
-    ${runtime} build -t reactorcide/worker:latest -f deployment/Dockerfile.worker deployment/
+    ${runtime} build --build-arg "TARGETARCH=${arch}" -t reactorcide/worker:latest -f deployment/Dockerfile.worker deployment/
 
     # Cleanup coordinator/worker binary
-    rm -f "${PROJECT_ROOT_DIR}/deployment/reactorcide"
+    rm -f "${PROJECT_ROOT_DIR}/deployment/reactorcide-linux-${arch}"
 
     # Build webapp binary. The UI is embedded, so it must exist first.
     build_ui
     log_status "Building webapp binary"
     cd "${PROJECT_ROOT_DIR}/webapp"
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w -s" -o reactorcide-web .
-    cp reactorcide-web "${PROJECT_ROOT_DIR}/deployment/"
+    CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -ldflags="-w -s" -o reactorcide-web .
+    cp reactorcide-web "${PROJECT_ROOT_DIR}/deployment/reactorcide-web-linux-${arch}"
     cd "${PROJECT_ROOT_DIR}"
 
     # Build web image
-    ${runtime} build -t reactorcide/web:latest -f deployment/Dockerfile.web deployment/
+    ${runtime} build --build-arg "TARGETARCH=${arch}" -t reactorcide/web:latest -f deployment/Dockerfile.web deployment/
 
     # Cleanup
-    rm -f "${PROJECT_ROOT_DIR}/deployment/reactorcide-web"
+    rm -f "${PROJECT_ROOT_DIR}/deployment/reactorcide-web-linux-${arch}"
 
     echo "✅ Docker images built:"
     echo "   - reactorcide/runnerbase:latest"

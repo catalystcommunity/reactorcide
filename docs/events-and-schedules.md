@@ -263,6 +263,12 @@ success. Its description names the other event, for example `merge of pull
 request #67: 1 workflow failed`. Each event keeps its own result on its event
 page. Thus a passing push cannot hide a failed release.
 
+Each tag of a commit also has its own result. When a commit has the tags
+`server/v1` and `website/v1`, a failed release of `server/v1` stays visible,
+also when the event of `website/v1` comes later and starts no workflow. The
+description names the other tag, for example `tag server/v1: 1 workflow
+failed`. A new event of the same tag replaces the older event of that tag.
+
 A workflow with no `status.context` posts no status of its own, also when it
 is a re-run. The statuses of a merge event go on the merged commit, which is
 the commit that the release jobs build. They do not go on the pull request

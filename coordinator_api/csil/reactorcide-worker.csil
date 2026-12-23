@@ -75,7 +75,9 @@ WorkerInfo = {
     ;; set (docs/image-aliases.md): vm aliases for "vm", container aliases
     ;; for the other values. An older worker sends no value and gets no
     ;; image set.
-    ? runtime: text
+    ? runtime: text,
+    ;; additional_arches: see WorkerCharacteristics.
+    ? additional_arches: [* text]
 }
 
 RegisterRequest = {
@@ -159,7 +161,13 @@ ImageSetReport = {
 WorkerCharacteristics = {
     os: text,
     arch: text,
-    custom: [* CustomCharacteristic]
+    custom: [* CustomCharacteristic],
+    ;; additional_arches are the architectures, other than arch, that the
+    ;; worker can also run jobs on. A Kubernetes worker sets the node of each
+    ;; job Pod, so one worker can serve amd64 and arm64 nodes. A job that
+    ;; names no arch runs on arch. An older coordinator ignores this field
+    ;; and leases only jobs for arch.
+    ? additional_arches: [* text]
 }
 
 ;;; AdmissionReport is sent by a worker in resources admission mode. capacity
@@ -305,7 +313,11 @@ Lease = {
     ;; a retry or a re-run resolved the alias again to a new pin. The worker
     ;; logs it as "retry of: image_retry_of" after the image line. Absent
     ;; when the image did not change, and from an older coordinator.
-    ? image_retry_of: text
+    ? image_retry_of: text,
+    ;; arch is the arch characteristic that the job named. Absent when the
+    ;; job named none, and from an older coordinator: the job then runs on
+    ;; the arch of the worker.
+    ? arch: text
 }
 
 ;;; ArtifactLease holds the artifact limits of one job. The coordinator
