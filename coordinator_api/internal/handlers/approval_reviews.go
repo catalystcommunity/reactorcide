@@ -19,6 +19,11 @@ import (
 // change, not about CI. A ruleset that needs the reviews requires this name.
 const ReviewsStatusContext = "Reactorcide Reviews"
 
+// reviewsPublishTimeout limits the evaluation and post of one reviews status.
+// It is longer than a webhook request lasts, so that a large pull request
+// (each diff page holds the patch text) can be listed in full.
+const reviewsPublishTimeout = 5 * time.Minute
+
 // evaluateHeadReviews calculates the required reviews of the current head of
 // a pull request. It returns nil when the project needs no review.
 func (h *WebhookHandler) evaluateHeadReviews(ctx context.Context, project *models.Project, target *prTarget) (*approvals.HeadReviews, error) {
@@ -159,7 +164,15 @@ func plural(n int, one, many string) string {
 
 // publishReviewsStatus posts the "Reactorcide Reviews" status of the current
 // head. A project with no required review posts nothing.
+//
+// The caller's context can end first: a webhook request ends when the
+// provider stops waiting for the answer. The changed files of a large pull
+// request can take longer to list than that, and a cancelled context would
+// then also stop the status post. The accept is already recorded, so the
+// status must follow it. Thus the work here has its own time limit.
 func (h *WebhookHandler) publishReviewsStatus(ctx context.Context, project *models.Project, target *prTarget) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reviewsPublishTimeout)
+	defer cancel()
 	reviews, err := h.evaluateHeadReviews(ctx, project, target)
 	fields := logrus.Fields{"project": project.Name, "pr_number": target.PR.Number}
 	if err != nil {
