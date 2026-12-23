@@ -14,6 +14,7 @@ import (
 
 	"github.com/catalystcommunity/app-utils-go/logging"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/imagealias"
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/resources"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/secrets"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store/models"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/worker"
@@ -331,6 +332,13 @@ func runLease(c client, runner worker.JobRunner, lease csilapi.Lease, tracker *l
 		reportPlatformFailure(c, cfg, lease.LeaseId, "failed to prepare artifacts: "+err.Error())
 		return
 	}
+	scratchLines, err := worker.PrepareMemoryScratch(runner, jobConfig, memoryScratchFromLease(lease.Resources),
+		func(dir string) error { return makeWritableFor(dir, wsUID, wsGID) })
+	if err != nil {
+		logger.WithError(err).Error("failed to prepare the job scratch directories")
+		reportPlatformFailure(c, cfg, lease.LeaseId, "failed to prepare scratch directories: "+err.Error())
+		return
+	}
 	if cfg.AllowInsecureTransport {
 		jobConfig.Command = withRunnerlibInsecureTransport(jobConfig.Command)
 		// A job script calls "runnerlib oidc-token" itself, so the worker
@@ -413,6 +421,9 @@ func runLease(c client, runner worker.JobRunner, lease csilapi.Lease, tracker *l
 	// Owner decision I2: the job log starts with the image display line
 	// for a VM job or a job that named an alias.
 	header := jobLogHeader(runner, jobConfig.Image, lease.ImageAlias, lease.ImageRetryOf)
+	for _, line := range scratchLines {
+		header = append(header, jobLogHeaderPrefix+line)
+	}
 	if stdout == nil && len(header) > 0 {
 		stdout = io.NopCloser(strings.NewReader(""))
 	}
@@ -818,6 +829,14 @@ func readWorkflowOutput(workspaceDir string) string {
 // jobLogHeaderPrefix starts each line that the worker (not the job) writes
 // to the job log.
 const jobLogHeaderPrefix = "[reactorcide] "
+
+func memoryScratchFromLease(wire csilapi.Resources) []resources.MemoryScratch {
+	var scratch []resources.MemoryScratch
+	for _, item := range wire.MemoryScratch {
+		scratch = append(scratch, resources.MemoryScratch{Path: item.Path, Size: item.Size})
+	}
+	return scratch
+}
 
 // jobLogHeader returns the lines that start the job log (owner decision
 // I2): "image: alias (ref)" when the job named an alias, or "image: ref"

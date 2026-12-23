@@ -115,6 +115,7 @@ func NewHandlerWithWorker(auth csilapi.ReactorcideAuth, ui csilapi.ReactorcideUi
 		"delete-worker-class":           wrapOp(csilapi.DecodeDeleteWorkerClassRequest, csilapi.EncodeDeleteWorkerClassResponse, "DeleteWorkerClassResponse", ui.DeleteWorkerClass),
 		"set-worker-class-pool":         wrapOp(csilapi.DecodeSetWorkerClassPoolRequest, csilapi.EncodeSetWorkerClassPoolResponse, "SetWorkerClassPoolResponse", ui.SetWorkerClassPool),
 		"pr-command":                    wrapOp(csilapi.DecodePrCommandRequest, csilapi.EncodePrCommandResponse, "PrCommandResponse", ui.PrCommand),
+		"get-pr-command":                wrapOp(csilapi.DecodeGetPrCommandRequest, csilapi.EncodeGetPrCommandResponse, "GetPrCommandResponse", ui.GetPrCommand),
 		"get-pr-approvals":              wrapOp(csilapi.DecodeGetPrApprovalsRequest, csilapi.EncodeGetPrApprovalsResponse, "GetPrApprovalsResponse", ui.GetPrApprovals),
 		"get-ci-trust-settings":         wrapOp(csilapi.DecodeGetCiTrustSettingsRequest, csilapi.EncodeGetCiTrustSettingsResponse, "GetCiTrustSettingsResponse", ui.GetCiTrustSettings),
 		"put-ci-trust-settings":         wrapOp(csilapi.DecodePutCiTrustSettingsRequest, csilapi.EncodePutCiTrustSettingsResponse, "PutCiTrustSettingsResponse", ui.PutCiTrustSettings),

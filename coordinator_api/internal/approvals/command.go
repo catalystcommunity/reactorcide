@@ -139,6 +139,8 @@ type Result struct {
 	// "reviews", or "" for nothing.
 	Effect  string `json:"effect,omitempty"`
 	Message string `json:"message"`
+	// RetriedJobs are the IDs of the new jobs of a retry.
+	RetriedJobs []string `json:"retried_jobs,omitempty"`
 }
 
 // HeadReviews is the state of the required reviews of one pull request head.

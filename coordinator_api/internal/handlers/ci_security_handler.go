@@ -183,10 +183,41 @@ func (h *CISecurityHandler) Approve(w http.ResponseWriter, r *http.Request) {
 		}
 		command.Shifts = shifts
 	}
-	result, err := h.approvals.Execute(r.Context(), approvals.Request{Project: project, PRNumber: req.PRNumber,
+	request := approvals.Request{Project: project, PRNumber: req.PRNumber,
 		HeadSHA: strings.TrimSpace(req.HeadSHA), Command: command,
 		Channel: models.CIApprovalChannelAPI, UserID: p.UserID, PrincipalID: approvalPrincipalOf(p, instanceAdmin),
-		InstanceAdmin: instanceAdmin, TokenID: instanceAdminTokenOf(p, instanceAdmin)})
+		InstanceAdmin: instanceAdmin, TokenID: instanceAdminTokenOf(p, instanceAdmin)}
+	run, err := h.startApproval(r.Context(), request)
+	if err != nil {
+		h.respondWithError(w, http.StatusInternalServerError, err)
+		return
+	}
+	h.respondWithCommandRun(w, run)
+}
+
+// startApproval runs a command for an API request. With a runner the request
+// waits only a limited time, and the command continues after it.
+func (h *CISecurityHandler) startApproval(ctx context.Context, request approvals.Request) (approvals.CommandRun, error) {
+	if runner, ok := h.approvals.(approvals.Runner); ok {
+		return runner.StartCommand(ctx, request, approvals.InlineWait)
+	}
+	result, err := h.approvals.Execute(ctx, request)
+	return approvals.CommandRun{State: models.PRCommandRunDone, Result: result, Err: err}, nil
+}
+
+// approvalRunResponse is the result of a command, with the ID and the state of
+// its run.
+type approvalRunResponse struct {
+	approvals.Result
+	CommandID string `json:"command_id,omitempty"`
+	// State is running, done, or interrupted.
+	State string `json:"state"`
+}
+
+// respondWithCommandRun gives 200 with the result of a finished command, 202
+// for a command that is still running, and the error status of a refused one.
+func (h *CISecurityHandler) respondWithCommandRun(w http.ResponseWriter, run approvals.CommandRun) {
+	err := run.Err
 	switch {
 	case errors.Is(err, approvals.ErrNotAllowed):
 		h.respondWithError(w, http.StatusForbidden, err)
@@ -198,7 +229,50 @@ func (h *CISecurityHandler) Approve(w http.ResponseWriter, r *http.Request) {
 		h.respondWithError(w, http.StatusBadRequest, err)
 		return
 	}
-	h.respondWithJSON(w, http.StatusOK, result)
+	response := approvalRunResponse{Result: run.Result, CommandID: run.ID, State: run.State}
+	if response.Recorded == nil {
+		response.Recorded = []models.CIApproval{}
+	}
+	status := http.StatusOK
+	switch run.State {
+	case models.PRCommandRunRunning:
+		status, response.Message = http.StatusAccepted, approvals.PendingMessage(run.ID)
+	case models.PRCommandRunInterrupted:
+		response.Message = approvals.InterruptedMessage
+	}
+	h.respondWithJSON(w, status, response)
+}
+
+// ApprovalRun returns one run of a pull request command:
+// GET /api/v1/approvals/COMMAND_ID?organization=ORG&project=PROJECT. The
+// answer is the same as the answer of POST /api/v1/approvals.
+func (h *CISecurityHandler) ApprovalRun(w http.ResponseWriter, r *http.Request, commandID string) {
+	p := checkauth.GetPrincipalFromContext(r.Context())
+	runner, ok := h.approvals.(approvals.Runner)
+	if h.store == nil || !ok || p == nil || !p.HasCapability(tokencaps.WorkflowsControl) {
+		h.respondWithError(w, http.StatusForbidden, store.ErrForbidden)
+		return
+	}
+	org, err := h.store.GetOrganizationByName(r.Context(), r.URL.Query().Get("organization"))
+	if err != nil || !principalAllowsOrg(r.Context(), h.appStore, org.OrgID, tokencaps.WorkflowsControl) {
+		h.respondWithError(w, http.StatusForbidden, store.ErrForbidden)
+		return
+	}
+	project, err := h.store.GetProjectByOrgAndName(r.Context(), org.OrgID, r.URL.Query().Get("project"))
+	if err != nil {
+		h.respondWithError(w, http.StatusNotFound, store.ErrNotFound)
+		return
+	}
+	run, err := runner.CommandRun(r.Context(), project, commandID)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		h.respondWithError(w, status, err)
+		return
+	}
+	h.respondWithCommandRun(w, run)
 }
 
 // approvalPrincipalOf is the principal that gives a command: the service

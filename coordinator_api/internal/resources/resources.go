@@ -198,8 +198,8 @@ func ParseResources(raw map[string]any) (cpuRequest, cpuLimit, memoryLimit strin
 	}
 
 	for key := range raw {
-		if key != "cpu" && key != "memory" && key != "storage" {
-			return "", "", "", fmt.Errorf("resources: unknown field %q (only \"cpu\", \"memory\" and \"storage\" are supported)", key)
+		if key != "cpu" && key != "memory" && key != "storage" && key != "memory_scratch" {
+			return "", "", "", fmt.Errorf("resources: unknown field %q (only \"cpu\", \"memory\", \"storage\" and \"memory_scratch\" are supported)", key)
 		}
 	}
 

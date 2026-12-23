@@ -432,6 +432,48 @@ resources:
   best-effort values on these runners.
 - A job with no storage values has no storage request or limit, as before.
 
+### Memory-backed scratch
+
+Use `resources.memory_scratch` to put scratch directories in memory. This is
+for a job that writes many files that nobody keeps, for example compiler
+output, on a node with a slow disk.
+
+```yaml
+environment:
+  CARGO_TARGET_DIR: /scratch/target
+resources:
+  memory:
+    limit: 24Gi
+  memory_scratch:
+    - path: /scratch/target
+      size: 12Gi
+```
+
+- `path` is a directory in the job container. The job user can write to it,
+  and it is empty when the job starts. The path `/job` puts the full
+  workspace in memory. Reactorcide refuses a path below `/job`, because git
+  cannot clone into a directory that contains a mount. It also refuses
+  system directories.
+- `size` is the maximum size of the directory. A write above it fails with
+  "no space left on device".
+- The files count against `resources.memory.limit`. The limit is necessary,
+  and it must be more than the total of the sizes. The remainder is for the
+  processes of the job. In the example, the processes can use 12Gi when the
+  directory is full. If the memory limit is reached, the kernel stops the job
+  (OOM).
+- On Kubernetes each directory is a `tmpfs`. Kubernetes places the job only
+  on a node that has the full memory limit free. While no node has it free,
+  the pod is pending. If it does not start in the startup timeout, the job
+  fails with the reason of the scheduler. If no node is large enough, and the
+  worker knows that no node will be added, the job fails sooner with
+  `ResourceRequestTooLarge`.
+- Docker, containerd, and `run-local` use a directory on disk at the same
+  path. The VM runner makes no directory: the job must make it. On these
+  runners `size` is not enforced.
+- The start of the job log says for each path if it is in memory or on disk.
+- A retry or a rerun keeps the directories. A shift of `memory` to a value
+  that cannot hold them is refused.
+
 ### Release note: timeout enforcement
 
 Docker, containerd, and VM workers now enforce `timeout_seconds`. Before

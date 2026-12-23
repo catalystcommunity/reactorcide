@@ -327,9 +327,29 @@ type CiApprovalAction struct {
 
 // PrCommandResponse represents a structured data type
 type PrCommandResponse struct {
-	Effect   *string            `json:"effect,omitempty" yaml:"effect,omitempty"`
-	Message  string             `json:"message" yaml:"message"`
-	Recorded []CiApprovalAction `json:"recorded" yaml:"recorded"`
+	Effect      *string            `json:"effect,omitempty" yaml:"effect,omitempty"`
+	Message     string             `json:"message" yaml:"message"`
+	Recorded    []CiApprovalAction `json:"recorded" yaml:"recorded"`
+	CommandId   *string            `json:"command_id,omitempty" yaml:"command_id,omitempty"`
+	Pending     *bool              `json:"pending,omitempty" yaml:"pending,omitempty"`
+	RetriedJobs []string           `json:"retried_jobs,omitempty" yaml:"retried_jobs,omitempty"`
+}
+
+// GetPrCommandRequest represents a structured data type
+type GetPrCommandRequest struct {
+	ProjectId string `json:"project_id" yaml:"project_id"`
+	CommandId string `json:"command_id" yaml:"command_id"`
+}
+
+// GetPrCommandResponse represents a structured data type
+type GetPrCommandResponse struct {
+	CommandId   string             `json:"command_id" yaml:"command_id"`
+	State       string             `json:"state" yaml:"state"`
+	ErrorCode   *string            `json:"error_code,omitempty" yaml:"error_code,omitempty"`
+	Effect      *string            `json:"effect,omitempty" yaml:"effect,omitempty"`
+	Message     string             `json:"message" yaml:"message"`
+	Recorded    []CiApprovalAction `json:"recorded" yaml:"recorded"`
+	RetriedJobs []string           `json:"retried_jobs,omitempty" yaml:"retried_jobs,omitempty"`
 }
 
 // RequiredReviewState represents a structured data type
@@ -357,6 +377,7 @@ type GetPrApprovalsResponse struct {
 	Reviews        []RequiredReviewState `json:"reviews" yaml:"reviews"`
 	ReviewsState   *string               `json:"reviews_state,omitempty" yaml:"reviews_state,omitempty"`
 	ReviewsSummary *string               `json:"reviews_summary,omitempty" yaml:"reviews_summary,omitempty"`
+	Pending        *bool                 `json:"pending,omitempty" yaml:"pending,omitempty"`
 }
 
 // RequiredReview represents a structured data type

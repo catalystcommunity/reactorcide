@@ -1,6 +1,7 @@
 package jobcontrol
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store/models"
@@ -71,4 +72,15 @@ func nothingToRetry(wf *models.WorkflowInstance) error {
 	return &StateError{sentinel: ErrWorkflowNotRetryable, message: fmt.Sprintf(
 		"nothing to retry: workflow %s is %s and has no failed, cancelled, or timed-out job and no node skipped because of an unsuccessful dependency",
 		id, statusOf(status))}
+}
+
+// ErrRetryInProgress is returned, together with ErrWorkflowNotRetryable, while
+// another retry of the same workflow is running.
+var ErrRetryInProgress = errors.New("another retry of the workflow is running")
+
+// retryInProgress is the error of a retry-unsuccessful while another retry of
+// the same workflow is running.
+func retryInProgress(workflowID string) error {
+	return &StateError{sentinel: errors.Join(ErrWorkflowNotRetryable, ErrRetryInProgress), message: fmt.Sprintf(
+		"another retry of workflow %s is running", workflowID)}
 }

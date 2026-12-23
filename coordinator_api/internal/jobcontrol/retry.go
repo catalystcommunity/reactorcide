@@ -47,6 +47,7 @@ import (
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/characteristics"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/corndogs"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/imagealias"
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/resources"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/runshifts"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store"
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/store/models"
@@ -393,7 +394,28 @@ func RetryUnsuccessfulJobs(ctx context.Context, st store.Store, corndogsClient c
 	return retryUnsuccessfulJobs(ctx, st, corndogsClient, workflowID, models.RunShifts{})
 }
 
+// retryUnsuccessfulJobs serializes the retries of one workflow. Two retries at
+// the same time would both read a failed node and both retry its job. The one
+// that comes second is refused; after the first ends, the node is active and
+// there is nothing to retry.
 func retryUnsuccessfulJobs(ctx context.Context, st store.Store, corndogsClient corndogs.ClientInterface, workflowID string, shifts models.RunShifts) ([]*models.Job, error) {
+	locker, ok := st.(store.WorkflowRetryLocker)
+	if !ok {
+		return retryUnsuccessfulJobsLocked(ctx, st, corndogsClient, workflowID, shifts)
+	}
+	var jobs []*models.Job
+	acquired, err := locker.WithWorkflowRetryLock(ctx, workflowID, func(ctx context.Context) error {
+		var retryErr error
+		jobs, retryErr = retryUnsuccessfulJobsLocked(ctx, st, corndogsClient, workflowID, shifts)
+		return retryErr
+	})
+	if err == nil && !acquired {
+		return nil, retryInProgress(workflowID)
+	}
+	return jobs, err
+}
+
+func retryUnsuccessfulJobsLocked(ctx context.Context, st store.Store, corndogsClient corndogs.ClientInterface, workflowID string, shifts models.RunShifts) ([]*models.Job, error) {
 	ws, ok := st.(workflowControlStore)
 	if !ok {
 		return nil, ErrWorkflowsUnsupported
@@ -798,6 +820,7 @@ func cloneJobForRetry(original *models.Job) *models.Job {
 		// Storage and earlier shifts are resources too: a retry keeps them.
 		ResourceStorageRequest: original.ResourceStorageRequest,
 		ResourceStorageLimit:   original.ResourceStorageLimit,
+		ResourceMemoryScratch:  append([]resources.MemoryScratch(nil), original.ResourceMemoryScratch...),
 		Shifts:                 cloneShifts(original.Shifts),
 
 		Status: "submitted",

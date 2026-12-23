@@ -1059,6 +1059,41 @@ The REST path is `POST /api/v1/approvals` with `organization`, `project`,
 and rerun only). The token must have `workflows:control` for the
 organization. The UI uses the CSIL operation `pr-command`.
 
+### Result of a slow command
+
+A pull request command calls the VCS provider and the queue. When CI is busy,
+these can be slow, and the HTTP gateway stops a request that takes too long.
+Thus the command does not depend on the request:
+
+- The request waits a maximum of 8 seconds for the result. If the command is
+  not done, the answer has a command ID, and the command continues.
+- The CLI and the UI then ask for the result until the command ends. The CLI
+  waits 10 minutes; change this with `--wait`. To read a result later, use
+  `reactorcide approvals result --project PROJECT COMMAND_ID`. The
+  coordinator keeps a result for 30 days.
+- When the same person sends the same command while it is running, the
+  coordinator does not start it again. The answer has the ID of the command
+  that is running.
+- Only one retry of a workflow runs at a time. A retry of a job that is
+  already active does nothing, so a second `retry` does not retry the same
+  jobs again.
+- A provider can send a comment more than one time. A `retry` or `rerun`
+  comment runs one time.
+- The state `interrupted` means that the coordinator stopped before the
+  command ended. Look at the jobs, then send the command again if necessary.
+
+A retry writes the audit action `ci_command.retry` with the IDs of the new
+jobs. The coordinator log line `Pull request command steps` has the duration
+of each step.
+
+`approvals show` works in the same way for a pull request with many changed
+files: the CLI and the UI ask again until the coordinator has read them.
+
+On the REST path, `POST /api/v1/approvals` gives `202` with `command_id` and
+`state: running` for a command that is not done. Then use
+`GET /api/v1/approvals/COMMAND_ID?organization=ORG&project=PROJECT`. It gives
+the answer that the `POST` would give. It needs `workflows:control`.
+
 ### Approval facts in jobs
 
 Each evaluation job, and each job it starts, gets `REACTORCIDE_CI_APPROVALS`:

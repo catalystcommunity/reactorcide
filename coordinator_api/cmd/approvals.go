@@ -1,15 +1,69 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/uiapi/csilapi"
 	"github.com/urfave/cli/v2"
 	"gopkg.in/yaml.v3"
 )
+
+// prCommandPollInterval is how often the CLI asks for a pending result.
+var prCommandPollInterval = 2 * time.Second
+
+func waitFlag() cli.Flag {
+	return &cli.DurationFlag{Name: "wait", Value: 10 * time.Minute,
+		Usage: "How long to wait for the result; 0 returns at once when the coordinator is slow"}
+}
+
+// prCommandReader is the part of the client that reads a command run.
+type prCommandReader interface {
+	GetPrCommand(ctx context.Context, req csilapi.GetPrCommandRequest) (csilapi.GetPrCommandResponse, error)
+}
+
+// awaitPrCommand polls a command that did not end within its request. When
+// the time ends first, it returns the pending response, which has the ID.
+// A failed poll does not end the wait: the coordinator can be busy or
+// restarting, and the command does not depend on this client.
+func awaitPrCommand(ctx context.Context, client prCommandReader, projectID string, pending csilapi.PrCommandResponse, wait time.Duration) (csilapi.PrCommandResponse, error) {
+	if pending.Pending == nil || !*pending.Pending || pending.CommandId == nil || wait <= 0 {
+		return pending, nil
+	}
+	id := *pending.CommandId
+	fmt.Fprintf(os.Stderr, "The coordinator is busy. Waiting for command %s...\n", id)
+	deadline := time.Now().Add(wait)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return pending, fmt.Errorf("stopped waiting for command %s, which continues: %w", id, ctx.Err())
+		case <-time.After(prCommandPollInterval):
+		}
+		var run csilapi.GetPrCommandResponse
+		run, lastErr = client.GetPrCommand(ctx, csilapi.GetPrCommandRequest{ProjectId: projectID, CommandId: id})
+		if lastErr != nil {
+			continue
+		}
+		switch run.State {
+		case "running":
+		case "done":
+			return csilapi.PrCommandResponse{Effect: run.Effect, Message: run.Message, Recorded: run.Recorded,
+				CommandId: pending.CommandId, RetriedJobs: run.RetriedJobs}, nil
+		default:
+			return csilapi.PrCommandResponse{}, errors.New(run.Message)
+		}
+	}
+	if lastErr != nil {
+		return pending, fmt.Errorf("could not read the result of command %s: %w", id, lastErr)
+	}
+	return pending, nil
+}
 
 // prCommandSubcommand is one pull request command. It is the same as the PR
 // comment "/reactorcide NAME", with the same authorization and effects.
@@ -17,6 +71,7 @@ func prCommandSubcommand(name, usage string, label bool) *cli.Command {
 	flags := []cli.Flag{policyProjectFlag(),
 		&cli.IntFlag{Name: "pr", Required: true, Usage: "Pull request number"},
 		&cli.StringFlag{Name: "head-sha", Usage: "Refuse the command when this is not the current head"},
+		waitFlag(),
 		formatFlag()}
 	if label {
 		flags = append(flags, &cli.StringFlag{Name: "label", Usage: "Count only for the required review with this ID"})
@@ -46,8 +101,18 @@ func prCommandSubcommand(name, usage string, label bool) *cli.Command {
 		if err != nil {
 			return err
 		}
+		resp, err = awaitPrCommand(ctx.Context, client, projectID, resp, ctx.Duration("wait"))
+		if err != nil {
+			return err
+		}
 		return render(ctx.String("format"), resp, func(w *tabwriter.Writer) {
 			fmt.Fprintln(w, resp.Message)
+			if resp.Pending != nil && *resp.Pending && resp.CommandId != nil {
+				fmt.Fprintf(w, "To get the result, use: reactorcide approvals result --project %s %s\n", ctx.String("project"), *resp.CommandId)
+			}
+			for _, jobID := range resp.RetriedJobs {
+				fmt.Fprintf(w, "new job\t%s\n", jobID)
+			}
 			for _, action := range resp.Recorded {
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", action.ApprovalId, action.Kind, action.Action, action.Person)
 			}
@@ -69,15 +134,52 @@ var ApprovalsCommand = &cli.Command{
 		prCommandSubcommand("retry", "Retry the failed and cancelled jobs of the head's workflows, with optional shifts", false),
 		prCommandSubcommand("rerun", "Run every workflow of the head again; with shifts, run the last evaluated workflows again with their recorded authority", false),
 		{
+			Name:      "result",
+			Usage:     "Show the result of an earlier command",
+			ArgsUsage: "COMMAND_ID",
+			Flags:     []cli.Flag{policyProjectFlag(), formatFlag()},
+			Action: func(ctx *cli.Context) error {
+				if ctx.NArg() != 1 {
+					return fmt.Errorf("one command ID is required")
+				}
+				client, projectID, err := policyClientAndProject(ctx)
+				if err != nil {
+					return err
+				}
+				resp, err := client.GetPrCommand(ctx.Context, csilapi.GetPrCommandRequest{ProjectId: projectID, CommandId: ctx.Args().First()})
+				if err != nil {
+					return err
+				}
+				return render(ctx.String("format"), resp, func(w *tabwriter.Writer) {
+					fmt.Fprintf(w, "%s\t%s\n", resp.State, resp.Message)
+					for _, jobID := range resp.RetriedJobs {
+						fmt.Fprintf(w, "new job\t%s\n", jobID)
+					}
+				})
+			},
+		},
+		{
 			Name:  "show",
 			Usage: "Show the approval actions and required reviews of the current head",
-			Flags: []cli.Flag{policyProjectFlag(), &cli.IntFlag{Name: "pr", Required: true}, formatFlag()},
+			Flags: []cli.Flag{policyProjectFlag(), &cli.IntFlag{Name: "pr", Required: true}, waitFlag(), formatFlag()},
 			Action: func(ctx *cli.Context) error {
 				client, projectID, err := policyClientAndProject(ctx)
 				if err != nil {
 					return err
 				}
-				resp, err := client.GetPrApprovals(ctx.Context, csilapi.GetPrApprovalsRequest{ProjectId: projectID, PrNumber: int64(ctx.Int("pr"))})
+				request := csilapi.GetPrApprovalsRequest{ProjectId: projectID, PrNumber: int64(ctx.Int("pr"))}
+				deadline := time.Now().Add(ctx.Duration("wait"))
+				resp, err := client.GetPrApprovals(ctx.Context, request)
+				// The changed files of a large pull request take longer to
+				// read than one request can last.
+				for err == nil && resp.Pending != nil && *resp.Pending && time.Now().Before(deadline) {
+					select {
+					case <-ctx.Context.Done():
+						return ctx.Context.Err()
+					case <-time.After(prCommandPollInterval):
+					}
+					resp, err = client.GetPrApprovals(ctx.Context, request)
+				}
 				if err != nil {
 					return err
 				}

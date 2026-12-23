@@ -1897,6 +1897,9 @@ func (tp *TriggerProcessor) buildJobFromTriggerWithCapabilityLimit(spec triggerJ
 		}
 		job.ResourceStorageRequest = storageRequest
 		job.ResourceStorageLimit = storageLimit
+		if job.ResourceMemoryScratch, err = resources.ParseMemoryScratch(spec.Resources); err != nil {
+			return nil, fmt.Errorf("invalid resources in triggered job %q: %w", spec.JobName, err)
+		}
 	}
 
 	// Source configuration

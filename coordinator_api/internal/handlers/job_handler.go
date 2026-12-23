@@ -1534,6 +1534,9 @@ func (h *JobHandler) createJobFromRequest(req *CreateJobRequest, userID string) 
 	}
 	job.ResourceStorageRequest = storageRequest
 	job.ResourceStorageLimit = storageLimit
+	if job.ResourceMemoryScratch, err = resources.ParseMemoryScratch(req.Resources); err != nil {
+		return nil, fmt.Errorf("%w: invalid resources: %w", store.ErrInvalidInput, err)
+	}
 
 	return job, nil
 }

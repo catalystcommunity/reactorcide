@@ -12,6 +12,7 @@ vi.mock('~/api/client.ts', async (importOriginal) => {
     api: {
       getPrApprovals: vi.fn(async () => approvals),
       prCommand: vi.fn(async () => ({ message: 'Accepted for review security.', recorded: [] })),
+      getPrCommand: vi.fn(),
     },
   }
 })
@@ -122,5 +123,37 @@ describe('pull request approvals panel', () => {
     await settle()
     await waitFor(() => expect(el.hidden).toBe(true))
     expect(el.textContent).not.toContain('not available')
+  })
+
+  it('waits for the result of a slow command', async () => {
+    approvals = APPROVALS
+    const el = await panel()
+    vi.mocked(api.prCommand).mockResolvedValueOnce({ message: 'the command is still running', recorded: [], pending: true, commandId: 'c1' })
+    vi.mocked(api.getPrCommand)
+      .mockRejectedValueOnce(new ServiceError('unknown', 'http 503'))
+      .mockResolvedValueOnce({ commandId: 'c1', state: 'done', message: 'retried 1 jobs', recorded: [] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      pushButton(el, 'Retry').click()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(el.textContent).toContain('The command is still running.')
+      expect(pushButton(el, 'Retry').disabled).toBe(true)
+      await vi.advanceTimersByTimeAsync(6000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(api.getPrCommand).toHaveBeenCalledWith({ projectId: 'p1', commandId: 'c1' })
+    await waitFor(() => expect(el.textContent).toContain('retried 1 jobs'))
+    expect(pushButton(el, 'Retry').disabled).toBe(false)
+  })
+
+  it('loads again while the changed files are read', async () => {
+    approvals = { headSha: HEAD, actions: [], reviews: [], pending: true, reviewsState: 'pending', reviewsSummary: 'Reading the changed files.' }
+    const el = await panel()
+    expect(el.textContent).toContain('Reading the changed files.')
+    const empty = [...el.querySelectorAll('p')].find((p) => p.textContent === 'This pull request needs no reviews.')!
+    expect(empty.hidden).toBe(true)
+    approvals = APPROVALS
+    await waitFor(() => expect(el.textContent).toContain('1 of 2 reviews satisfied'), { timeout: 5000 })
   })
 })

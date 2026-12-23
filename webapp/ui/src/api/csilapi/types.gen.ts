@@ -308,6 +308,28 @@ export interface PrCommandResponse {
   effect?: string;
   message: string;
   recorded: CiApprovalAction[];
+  commandId?: string;
+  pending?: boolean;
+  retriedJobs?: string[];
+}
+
+/**
+ * Reads one run of a pull request command. The result can be read for 30
+ * days.
+ */
+export interface GetPrCommandRequest {
+  projectId: string;
+  commandId: string;
+}
+
+export interface GetPrCommandResponse {
+  commandId: string;
+  state: string;
+  errorCode?: string;
+  effect?: string;
+  message: string;
+  recorded: CiApprovalAction[];
+  retriedJobs?: string[];
 }
 
 export interface RequiredReviewState {
@@ -332,6 +354,7 @@ export interface GetPrApprovalsResponse {
   reviews: RequiredReviewState[];
   reviewsState?: string;
   reviewsSummary?: string;
+  pending?: boolean;
 }
 
 /**

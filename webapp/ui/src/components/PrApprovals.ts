@@ -37,6 +37,13 @@ export function kindLabel(kind: string): string {
 }
 
 type Key = { projectId: string; prNumber: number }
+/** How often the panel asks again for a result that the coordinator does not have yet. */
+const POLL_MS = 2500
+/** How many times it asks: about ten minutes. */
+const MAX_POLLS = 240
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
 type Loaded = { data?: GetPrApprovalsResponse; unavailable?: boolean }
 
 export class PrApprovalsPanel extends RcElement {
@@ -45,7 +52,10 @@ export class PrApprovalsPanel extends RcElement {
 
   #load = new Loader<Key, Loaded>(this, async (key) => {
     try {
-      return { data: await api.getPrApprovals(key) }
+      const data = await api.getPrApprovals(key)
+      if (data.pending) void this.#pollReviews()
+      else this.#polls = 0
+      return { data }
     } catch (cause) {
       // The coordinator has no approval service, or cannot read the pull
       // request. The rest of the event page is still useful: hide quietly.
@@ -53,6 +63,7 @@ export class PrApprovalsPanel extends RcElement {
       throw cause
     }
   })
+  #polls = 0
   #label = ''
   #busy = false
   #message = ''
@@ -165,6 +176,7 @@ export class PrApprovalsPanel extends RcElement {
       if (command === 'accept' && this.#label) request.label = this.#label
       const response = await api.prCommand(request)
       this.#message = response.message
+      if (response.pending && response.commandId) await this.#awaitCommand(response.commandId)
     } catch (cause) {
       if (cause instanceof ServiceError && cause.code === 'conflict') {
         this.#error = 'The pull request has a new head. The panel now shows it. Check the new head, then try again.'
@@ -178,6 +190,38 @@ export class PrApprovalsPanel extends RcElement {
     }
     if (!this.isActive()) return
     await this.#load.reload()
+  }
+
+  /** Waits for a command that takes longer than one request. */
+  async #awaitCommand(commandId: string): Promise<void> {
+    this.#message = 'The coordinator is busy. The command is still running.'
+    this.invalidate()
+    for (let i = 0; i < MAX_POLLS; i++) {
+      await pause(POLL_MS)
+      if (!this.isActive()) return
+      let run: Awaited<ReturnType<typeof api.getPrCommand>>
+      try {
+        run = await api.getPrCommand({ projectId: this.projectId, commandId })
+      } catch {
+        // The command does not depend on this page: ask again.
+        continue
+      }
+      if (run.state === 'running') continue
+      if (run.state === 'done') {
+        this.#message = run.message
+        return
+      }
+      this.#message = ''
+      throw new ServiceError(run.errorCode ?? 'unavailable', run.message)
+    }
+  }
+
+  /** Loads again while the coordinator still reads the changed files. */
+  async #pollReviews(): Promise<void> {
+    if (this.#polls >= MAX_POLLS) return
+    this.#polls += 1
+    await pause(POLL_MS)
+    if (this.isActive()) await this.#load.reload()
   }
 
   render(): void {
@@ -203,7 +247,7 @@ export class PrApprovalsPanel extends RcElement {
     const summary = data?.reviewsState ? `${data.reviewsState}${data.reviewsSummary ? `: ${data.reviewsSummary}` : ''}` : ''
     show(this.#summary, summary)
     setText(this.#summary, summary)
-    show(this.#reviewsEmpty, data && reviews.length === 0)
+    show(this.#reviewsEmpty, data && !data.pending && reviews.length === 0)
     show(this.#reviewsTable, reviews.length > 0)
     syncKeyed(this.#reviewsBody, reviews, (r) => `${r.scope}:${r.id}`, createReviewRow, updateReviewRow)
 
@@ -218,7 +262,7 @@ export class PrApprovalsPanel extends RcElement {
       ids.map((id) => ({ value: id, label: id, description: reviews.find((r) => r.id === id)?.description ?? '' })),
       this.#label,
     )
-    for (const b of this.#buttons) b.disabled = this.#busy || !data
+    for (const b of this.#buttons) b.disabled = this.#busy || !data?.headSha
   }
 }
 

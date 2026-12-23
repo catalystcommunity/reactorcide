@@ -316,6 +316,12 @@ func Apply(job *models.Job, s models.RunShifts) error {
 	if err := checkOrder(cpuRequest, cpuLimit, storageRequest, storageLimit); err != nil {
 		return err
 	}
+	if s.MemoryLimit != "" {
+		// The memory limit also holds the memory-backed scratch directories.
+		if err := resources.CheckMemoryScratch(job.ResourceMemoryScratch, s.MemoryLimit); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+	}
 	job.ResourceCPURequest, job.ResourceCPULimit = cpuRequest, cpuLimit
 	job.ResourceStorageRequest, job.ResourceStorageLimit = storageRequest, storageLimit
 	if s.MemoryLimit != "" {

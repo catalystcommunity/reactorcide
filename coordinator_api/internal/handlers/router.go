@@ -274,13 +274,25 @@ func createAppMux() *http.ServeMux {
 		handler := transactionMiddleware(authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { ciSecurityHandler.Identities(w, r, id) })))
 		handler.ServeHTTP(w, r)
 	})
+	// No transaction: a command can continue after its request ends, and the
+	// transaction of the request would be closed then.
 	mux.HandleFunc("/api/v1/approvals", func(w http.ResponseWriter, r *http.Request) {
-		handler := transactionMiddleware(authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost {
 				http.Error(w, "Method not allowed", 405)
 				return
 			}
 			ciSecurityHandler.Approve(w, r)
+		}))
+		handler.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("/api/v1/approvals/", func(w http.ResponseWriter, r *http.Request) {
+		handler := transactionMiddleware(authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				http.Error(w, "Method not allowed", 405)
+				return
+			}
+			ciSecurityHandler.ApprovalRun(w, r, strings.TrimPrefix(r.URL.Path, "/api/v1/approvals/"))
 		})))
 		handler.ServeHTTP(w, r)
 	})

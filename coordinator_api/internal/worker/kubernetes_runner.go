@@ -526,6 +526,9 @@ func (kr *KubernetesRunner) SpawnJob(ctx context.Context, config *JobConfig) (st
 	if err := prepareKubernetesEgress(&podSpec, config); err != nil {
 		return "", err
 	}
+	if err := applyMemoryScratch(&podSpec, config.MemoryScratch); err != nil {
+		return "", err
+	}
 	// The reader container reads /job after the main container ends: the
 	// workflow output of a workflow job, and /job/artifacts of every job
 	// that has artifacts (REACTORCIDE_ARTIFACTS_DIR, set by the worker when

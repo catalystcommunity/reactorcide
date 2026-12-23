@@ -105,6 +105,10 @@ func (StubUi) PrCommand(ctx context.Context, req csilapi.PrCommandRequest) (csil
 	return csilapi.PrCommandResponse{}, ErrUnimplemented("ReactorcideUi/pr-command")
 }
 
+func (StubUi) GetPrCommand(ctx context.Context, req csilapi.GetPrCommandRequest) (csilapi.GetPrCommandResponse, error) {
+	return csilapi.GetPrCommandResponse{}, ErrUnimplemented("ReactorcideUi/get-pr-command")
+}
+
 func (StubUi) GetPrApprovals(ctx context.Context, req csilapi.GetPrApprovalsRequest) (csilapi.GetPrApprovalsResponse, error) {
 	return csilapi.GetPrApprovalsResponse{}, ErrUnimplemented("ReactorcideUi/get-pr-approvals")
 }

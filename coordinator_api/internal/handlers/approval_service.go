@@ -241,17 +241,48 @@ func (h *WebhookHandler) expandWorkflowOwnerForProject(ctx context.Context, proj
 	return uniqueStrings(owners.Expand(list, all))
 }
 
+// commandSteps measures the steps of a command, so a log line shows which one
+// was slow.
+type commandSteps struct {
+	last   time.Time
+	fields logrus.Fields
+}
+
+func newCommandSteps() *commandSteps {
+	return &commandSteps{last: time.Now(), fields: logrus.Fields{}}
+}
+
+// done records the time since the last step under name.
+func (s *commandSteps) done(name string) {
+	now := time.Now()
+	s.fields[name+"_ms"] = now.Sub(s.last).Milliseconds()
+	s.last = now
+}
+
 // Execute runs one command for one pull request.
-func (h *WebhookHandler) Execute(ctx context.Context, request approvals.Request) (approvals.Result, error) {
+func (h *WebhookHandler) Execute(ctx context.Context, request approvals.Request) (_ approvals.Result, err error) {
 	project := request.Project
 	if project == nil || request.PRNumber <= 0 {
 		return approvals.Result{}, fmt.Errorf("a project and a pull request are required")
 	}
+	steps := newCommandSteps()
+	defer func() {
+		steps.done("effect")
+		entry := h.logger.WithFields(steps.fields).WithFields(logrus.Fields{"project": project.Name,
+			"pr_number": request.PRNumber, "command": request.Command.Name})
+		if err != nil {
+			entry = entry.WithError(err)
+		}
+		entry.Info("Pull request command steps")
+		// A review state from before the command must not be shown after it.
+		h.reviews.forget(reviewsFlightKey(project, request.PRNumber), nil)
+	}()
 	actions, ok := h.store.(store.CIApprovalStore)
 	if !ok {
 		return approvals.Result{}, fmt.Errorf("CI approvals are not available")
 	}
 	target, err := h.loadPRTarget(ctx, project, request.PRNumber)
+	steps.done("load_pull_request")
 	if err != nil {
 		return approvals.Result{}, err
 	}
@@ -274,6 +305,7 @@ func (h *WebhookHandler) Execute(ctx context.Context, request approvals.Request)
 	default:
 		person, err = h.resolvePerson(ctx, project, target, request.Login, request.UserID, signed)
 	}
+	steps.done("resolve_person")
 	if err != nil {
 		return approvals.Result{}, err
 	}
@@ -369,6 +401,7 @@ func (h *WebhookHandler) Execute(ctx context.Context, request approvals.Request)
 		return result, nil
 	}
 
+	steps.done("record")
 	switch request.Command.Name {
 	case approvals.CommandApproveCI:
 		result.Effect, result.Message = h.reevaluateIfGated(ctx, project, target, result.Recorded[0])
@@ -382,7 +415,15 @@ func (h *WebhookHandler) Execute(ctx context.Context, request approvals.Request)
 		h.publishReviewsStatus(ctx, project, target)
 	case approvals.CommandRetry:
 		result.Effect = "retry"
-		result.Message = h.retryHead(principals.WithActor(ctx, person.actor()), project, pr, request.Command.Shifts)
+		result.Message, result.RetriedJobs = h.retryHead(principals.WithActor(ctx, person.actor()), project, pr, request.Command.Shifts)
+		if len(result.RetriedJobs) > 0 {
+			// A retry records no approval action. This row says what it did
+			// when the operator did not get the answer.
+			audit.Record(ctx, h.store, project.OwnershipOrgID(), "ci_command.retry", "project", project.ProjectID,
+				models.JSONB{"pr_number": pr.Number, "head_sha": pr.HeadSHA, "person": person.Person, "channel": request.Channel,
+					"job_ids": result.RetriedJobs, "shifts": runshifts.ToMap(request.Command.Shifts)})
+			fields["job_ids"] = result.RetriedJobs
+		}
 	case approvals.CommandRerun:
 		result.Effect = "rerun"
 		if !request.Command.Shifts.IsZero() {
@@ -484,16 +525,17 @@ func (h *WebhookHandler) startCoordinatorEvent(ctx context.Context, project *mod
 }
 
 // retryHead retries the failed and cancelled jobs of every root workflow of
-// the newest evaluated event of the head.
-func (h *WebhookHandler) retryHead(ctx context.Context, project *models.Project, pr *vcs.PullRequestInfo, shifts models.RunShifts) string {
+// the newest evaluated event of the head. It returns the message for the
+// operator and the IDs of the new jobs.
+func (h *WebhookHandler) retryHead(ctx context.Context, project *models.Project, pr *vcs.PullRequestInfo, shifts models.RunShifts) (string, []string) {
 	heads, okHeads := h.store.(store.PRHeadStore)
 	checks, okChecks := h.store.(store.CIEventChecksStore)
 	if !okHeads || !okChecks {
-		return "retry is not available"
+		return "retry is not available", nil
 	}
 	events, err := heads.ListCIEventsForPRHead(ctx, project.ProjectID, pr.Number, pr.HeadSHA)
 	if err != nil {
-		return "could not list the events of the head"
+		return "could not list the events of the head", nil
 	}
 	for _, event := range events {
 		if event.EvalJobID == nil {
@@ -501,23 +543,44 @@ func (h *WebhookHandler) retryHead(ctx context.Context, project *models.Project,
 		}
 		workflows, err := checks.ListRootWorkflowInstancesForEvent(ctx, event.EventID)
 		if err != nil {
-			return "could not list the workflows of the head"
+			return "could not list the workflows of the head", nil
 		}
-		retried := 0
+		retried := []string{}
+		incomplete, busy := 0, 0
 		for _, workflow := range workflows {
 			jobs, retryErr := jobcontrol.RetryUnsuccessfulJobsWithShifts(ctx, h.store, h.corndogsClient, workflow.WorkflowID, shifts)
-			if retryErr != nil && jobcontrol.IsShiftError(retryErr) && len(jobs) == 0 {
-				return "retry refused: " + retryErr.Error()
+			for _, job := range jobs {
+				retried = append(retried, job.JobID)
 			}
-			if retryErr != nil {
-				h.logger.WithError(retryErr).WithField("workflow_id", workflow.WorkflowID).Warn("Could not retry workflow jobs")
+			if retryErr == nil {
 				continue
 			}
-			retried += len(jobs)
+			if jobcontrol.IsShiftError(retryErr) && len(retried) == 0 {
+				return "retry refused: " + retryErr.Error(), nil
+			}
+			var state *jobcontrol.StateError
+			if errors.As(retryErr, &state) && len(jobs) == 0 {
+				// Nothing to retry in this workflow, or another retry of it
+				// is running.
+				if errors.Is(retryErr, jobcontrol.ErrRetryInProgress) {
+					busy++
+				}
+				h.logger.WithError(retryErr).WithField("workflow_id", workflow.WorkflowID).Info("No retry of the workflow")
+				continue
+			}
+			h.logger.WithError(retryErr).WithField("workflow_id", workflow.WorkflowID).Warn("Could not retry workflow jobs")
+			incomplete++
 		}
-		return fmt.Sprintf("retried %d jobs", retried)
+		message := fmt.Sprintf("retried %d jobs", len(retried))
+		if busy > 0 {
+			message += fmt.Sprintf("; another retry of %d workflows is running", busy)
+		}
+		if incomplete > 0 {
+			message += fmt.Sprintf("; %d workflows had errors", incomplete)
+		}
+		return message, retried
 	}
-	return "the head has no workflows to retry"
+	return "the head has no workflows to retry", nil
 }
 
 // runAuthorityFor decides the run gate and override for a pull request event.

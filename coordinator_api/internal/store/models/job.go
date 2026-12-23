@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/characteristics"
+	"github.com/catalystcommunity/reactorcide/coordinator_api/internal/resources"
 	"github.com/lib/pq"
 	"gorm.io/gorm"
 )
@@ -247,6 +248,9 @@ type Job struct {
 	// as ephemeral-storage; Docker and containerd on a best-effort basis.
 	ResourceStorageRequest string `gorm:"column:resource_storage_request;type:text;not null;default:''" json:"resource_storage_request,omitempty"`
 	ResourceStorageLimit   string `gorm:"column:resource_storage_limit;type:text;not null;default:''" json:"resource_storage_limit,omitempty"`
+	// ResourceMemoryScratch are the scratch directories in memory. They use
+	// the memory of ResourceMemoryLimit. Empty means none.
+	ResourceMemoryScratch []resources.MemoryScratch `gorm:"column:resource_memory_scratch;type:jsonb;serializer:json;default:null" json:"resource_memory_scratch,omitempty"`
 	// Shifts are the resource and timeout changes a retry or a re-run
 	// made to this job (see run_shifts.go). Nil for a job with no shifts.
 	Shifts *RunShifts `gorm:"type:jsonb;serializer:json" json:"shifts,omitempty"`
