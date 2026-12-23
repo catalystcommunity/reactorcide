@@ -50,6 +50,7 @@ type fakeSeeder struct {
 	// runtime has). A pulled digest becomes present.
 	present   map[string]bool
 	cancelled []string
+	waiting   []string // pulls that reached their block
 	skipped   []string
 }
 
@@ -94,6 +95,9 @@ func (f *fakeSeeder) SeedImages(ctx context.Context, images []worker.ImageSetIma
 			continue
 		}
 		if block != nil {
+			f.mu.Lock()
+			f.waiting = append(f.waiting, img.Digest)
+			f.mu.Unlock()
 			select {
 			case <-block:
 			case <-imgCtx.Done():
@@ -283,7 +287,11 @@ func TestImageSetSupersede(t *testing.T) {
 	startManager(t, m)
 
 	m.offer(imageSet(2, entry(dgB, "container")))
-	require.Eventually(t, reportIs(m, 2, imageStateUpdating), 2*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool {
+		seeder.mu.Lock()
+		defer seeder.mu.Unlock()
+		return len(seeder.waiting) == 1
+	}, 2*time.Second, 5*time.Millisecond, "the pull is in progress; the report says updating before that")
 	m.offer(imageSet(3, entry(dgC, "container")))
 	require.Eventually(t, reportIs(m, 3, imageStateUpdated), 2*time.Second, 5*time.Millisecond)
 	require.Equal(t, []string{dgC}, m.digestCharacteristic())
@@ -543,6 +551,9 @@ func pendingEntry(dgst, kind string) csilapi.ImageSetEntry {
 	return e
 }
 
+// The gate tests offer the set before they start the manager, as runLoop
+// does: a manager with no set opens the gate at once.
+
 func gateIsOpen(m *imageSetManager) func() bool { return m.gateOpen }
 
 // TestImageSetStrictGateRequiredFailure: when an image that is not pending
@@ -553,9 +564,9 @@ func TestImageSetStrictGateRequiredFailure(t *testing.T) {
 	seeder.setFail(dgB, errors.New("registry unavailable"))
 	m := newImageSetManager(Config{}, seeder)
 	m.retryMin, m.retryMax = 10*time.Millisecond, 20*time.Millisecond
-	startManager(t, m)
 
 	m.offer(imageSet(1, entry(dgA, "container"), entry(dgB, "container")))
+	startManager(t, m)
 	require.Eventually(t, reportIs(m, 1, imageStateFailed), 2*time.Second, 5*time.Millisecond)
 	require.Eventually(t, func() bool { _, _, _, n := seeder.snapshot(); return n >= 3 }, 2*time.Second, 5*time.Millisecond, "the worker tries again")
 	require.False(t, m.gateOpen(), "a failed needed image keeps the gate closed")
@@ -573,10 +584,10 @@ func TestImageSetMissingPendingIsStrict(t *testing.T) {
 	seeder.setFail(dgB, errors.New("boom"))
 	m := newImageSetManager(Config{}, seeder)
 	m.retryMin = time.Hour
-	startManager(t, m)
 	e := entry(dgB, "container")
 	e.Pending = nil
 	m.offer(imageSet(1, entry(dgA, "container"), e))
+	startManager(t, m)
 	require.Eventually(t, reportIs(m, 1, imageStateFailed), 2*time.Second, 5*time.Millisecond)
 	require.False(t, m.gateOpen())
 }
@@ -589,11 +600,11 @@ func TestImageSetPendingFailureServesJobs(t *testing.T) {
 	seeder.setFail(dgA, errors.New("pending pull failed"))
 	m := newImageSetManager(Config{}, seeder)
 	m.retryMin = time.Hour
-	startManager(t, m)
 
 	// The pending entry is first in the set; the worker still pulls the
 	// needed image first.
 	m.offer(imageSet(1, pendingEntry(dgA, "container"), entry(dgB, "container")))
+	startManager(t, m)
 	require.Eventually(t, reportIs(m, 1, imageStateFailed), 2*time.Second, 5*time.Millisecond)
 	require.True(t, m.gateOpen(), "a pending failure does not hold the gate")
 	require.Equal(t, []string{dgB}, m.digestCharacteristic())
@@ -607,9 +618,9 @@ func TestImageSetPendingPullDoesNotDelayGate(t *testing.T) {
 	release := make(chan struct{})
 	seeder.block[dgB] = release
 	m := newImageSetManager(Config{}, seeder)
-	startManager(t, m)
 
 	m.offer(imageSet(1, entry(dgA, "container"), pendingEntry(dgB, "container")))
+	startManager(t, m)
 	require.Eventually(t, gateIsOpen(m), 2*time.Second, 5*time.Millisecond)
 	require.Equal(t, imageStateUpdating, m.heartbeatReport().State)
 	require.Equal(t, []string{dgA}, m.digestCharacteristic())
@@ -624,8 +635,8 @@ func TestImageSetOnlyPendingOpensGate(t *testing.T) {
 	seeder := newFakeSeeder()
 	seeder.block[dgA] = make(chan struct{}) // never released
 	m := newImageSetManager(Config{}, seeder)
-	startManager(t, m)
 	m.offer(imageSet(1, pendingEntry(dgA, "container")))
+	startManager(t, m)
 	require.Eventually(t, gateIsOpen(m), 2*time.Second, 5*time.Millisecond)
 }
 
